@@ -200,11 +200,13 @@ export function requestDippedChange(scene, apply) {
 
 function driveDip(scene, look, dt) {
   const ringVisible = scene.styleWeights.rings > 0.05;
+  const qualityVisible = ringVisible || scene.styleWeights.ambient > 0.05;
   const wantsRing = { shape: look.ringShape || scene.ringLook.shape, bars: look.ringBars || scene.ringLook.bars };
   const ringChanged = wantsRing.shape !== scene.ringLook.shape || wantsRing.bars !== scene.ringLook.bars;
   const qualityChanged = Boolean(look.lowPower) !== scene.lowPower;
   if (ringChanged && !ringVisible) scene.ringLook = wantsRing;
-  else if (ringChanged || qualityChanged) {
+  if (qualityChanged && !qualityVisible) scene.lowPower = Boolean(look.lowPower);
+  if ((ringChanged && ringVisible) || (qualityChanged && qualityVisible)) {
     requestDippedChange(scene, () => {
       scene.ringLook = wantsRing;
       scene.lowPower = Boolean(look.lowPower);

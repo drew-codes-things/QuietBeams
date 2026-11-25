@@ -126,6 +126,24 @@ await check('style changes crossfade: weights sum to one and no layer jumps', ()
   }
 });
 
+await check('switching low power dims Ambient and Ring bars but never blinks Lasers', () => {
+  const lowestDip = (style) => {
+    const look = resolveLook({ ...settingsFromPreset('party'), style });
+    const scene = createScene(PALETTES, look);
+    for (let frame = 0; frame < 2 * FRAMES_PER_SECOND; frame += 1) stepScene(scene, look, 1 / FRAMES_PER_SECOND);
+    let lowest = 1;
+    for (let frame = 0; frame < 2 * FRAMES_PER_SECOND; frame += 1) {
+      stepScene(scene, { ...look, lowPower: true }, 1 / FRAMES_PER_SECOND);
+      lowest = Math.min(lowest, scene.dip);
+    }
+    assert.equal(scene.lowPower, true);
+    return lowest;
+  };
+  assert.equal(lowestDip('lasers'), 1);
+  assert.ok(lowestDip('ambient') < 0.5);
+  assert.ok(lowestDip('rings') < 0.5);
+});
+
 await check('predictable mode removes drift, colour cycling, swell and particles', () => {
   const look = resolveLook({ ...settingsFromPreset('adhd'), predictable: true });
   assert.notEqual(look.motion, 'drift');
