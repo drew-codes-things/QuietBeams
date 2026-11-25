@@ -4,10 +4,11 @@ import { PALETTES, PRESETS, DEFAULT_PRESET_ID } from './presets.js';
 export const STORAGE_KEY = 'quiet-beams.settings.v1';
 
 const snap = (value, { min, max, step }) => {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return null;
-  return clamp(Math.round(number / step) * step, min, max);
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return clamp(Math.round(value / step) * step, min, max);
 };
+
+const isKnownKey = (table, value) => typeof value === 'string' && Object.hasOwn(table, value);
 
 export const findPreset = (id) => PRESETS.find((preset) => preset.id === id) || PRESETS.find((preset) => preset.id === DEFAULT_PRESET_ID);
 
@@ -25,8 +26,8 @@ export function settingsFromPreset(id, sound = false) {
 }
 
 export function sanitizeSettings(raw) {
-  const source = raw && typeof raw === 'object' ? raw : {};
-  const base = settingsFromPreset(source.preset);
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const base = settingsFromPreset(typeof source.preset === 'string' ? source.preset : undefined);
   const speed = snap(source.speed, LIMITS.speed);
   const brightness = snap(source.brightness, LIMITS.brightness);
   const beams = snap(source.beams, LIMITS.beams);
@@ -35,8 +36,8 @@ export function sanitizeSettings(raw) {
     speed: speed === null ? base.speed : speed,
     brightness: brightness === null ? base.brightness : brightness,
     beams: beams === null ? base.beams : beams,
-    palette: Object.hasOwn(PALETTES, source.palette) ? source.palette : base.palette,
-    motion: MOTIONS.includes(source.motion) ? source.motion : base.motion,
+    palette: isKnownKey(PALETTES, source.palette) ? source.palette : base.palette,
+    motion: typeof source.motion === 'string' && MOTIONS.includes(source.motion) ? source.motion : base.motion,
     sound: source.sound === true,
   };
 }

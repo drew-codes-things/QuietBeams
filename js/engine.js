@@ -15,8 +15,10 @@ const BASE_BEAM_WIDTH = 0.012;
 const REFERENCE_ASPECT = 16 / 9;
 const GLOW_WIDTH_EQUIVALENT = 1.35;
 const BEAM_LENGTH = 1.3;
+const GOLDEN_FRACTION = 0.381966;
 
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+export const clampStep = (elapsedSeconds) => (Number.isFinite(elapsedSeconds) ? clamp(elapsedSeconds, 0, MAX_STEP_SECONDS) : 0);
 const lerp = (from, to, amount) => from + (to - from) * amount;
 const wrap = (value) => value - Math.floor(value);
 
@@ -95,7 +97,7 @@ function approach(scene, key, target, amount) {
 }
 
 export function stepScene(scene, look, elapsedSeconds) {
-  const dt = clamp(elapsedSeconds, 0, MAX_STEP_SECONDS);
+  const dt = clampStep(elapsedSeconds);
   const amount = 1 - Math.exp(-dt / SMOOTHING_SECONDS);
   approach(scene, 'speed', clamp(look.speed, LIMITS.speed.min, LIMITS.speed.max), amount);
   approach(scene, 'brightness', clamp(look.brightness, LIMITS.brightness.min, LIMITS.brightness.max), amount);
@@ -114,29 +116,10 @@ export function stepScene(scene, look, elapsedSeconds) {
     scene.paletteWeights[id] = lerp(scene.paletteWeights[id], id === look.palette ? 1 : 0, amount);
   }
   scene.time += dt * scene.speed;
-  scene.hue = wrap(scene.hue + dt * scene.speed * scene.hueRate);
+  const hueRate = Math.min(scene.speed * scene.hueRate, LIMITS.hueRate.max);
+  scene.hue = wrap(scene.hue + dt * hueRate);
   const pulseHz = Math.min(scene.pulseHz * scene.speed, LIMITS.pulseHz.max);
   scene.pulsePhase = wrap(scene.pulsePhase + dt * pulseHz);
-}
-
-function blendedGeometry(scene, unit, index) {
-  let x = 0;
-  let y = 0;
-  let dx = 0;
-  let dy = 0;
-  let total = 0;
-  for (const id of MOTIONS) {
-    const weight = scene.motionWeights[id];
-    if (weight < 0.001) continue;
-    const shape = GEOMETRY[id](unit, scene.time, index);
-    x += shape.x * weight;
-    y += shape.y * weight;
-    dx += Math.cos(shape.angle) * weight;
-    dy += Math.sin(shape.angle) * weight;
-    total += weight;
-  }
-  const length = Math.hypot(dx, dy) || 1;
-  return { x: x / total, y: y / total, dx: dx / length, dy: dy / length };
 }
 
 function blendedColor(scene, position) {
@@ -168,13 +151,23 @@ export function buildFrame(scene) {
     const level = clamp(scene.countFloat - index, 0, 1);
     if (level < 0.001) break;
     const unit = Math.min(1, (index + 0.5) / layoutCount);
-    const geometry = blendedGeometry(scene, unit, index);
-    beams.push({
-      ...geometry,
-      color: blendedColor(scene, unit + scene.hue),
-      intensity: level * scene.brightness * pulse,
-      width: BASE_BEAM_WIDTH * scene.softness,
-    });
+    const color = blendedColor(scene, wrap(index * GOLDEN_FRACTION + scene.hue));
+    for (const id of MOTIONS) {
+      const weight = scene.motionWeights[id];
+      if (weight < 0.001) continue;
+      const shape = GEOMETRY[id](unit, scene.time, index);
+      beams.push({
+        slot: index,
+        motion: id,
+        x: shape.x,
+        y: shape.y,
+        dx: Math.cos(shape.angle),
+        dy: Math.sin(shape.angle),
+        color,
+        intensity: level * weight * scene.brightness * pulse,
+        width: BASE_BEAM_WIDTH * scene.softness,
+      });
+    }
   }
   return { beams, background: scene.background.map(Math.round) };
 }
