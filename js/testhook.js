@@ -51,7 +51,7 @@ export function installTestHook({ stage, advance, applySettings, setPaused, setL
       return series;
     },
     setLowPower,
-    async cellRun(seconds, framesPerSecond, featuresAt, changesAt, steps = [WCAG_STEP, STRICT_CELL_STEP]) {
+    async cellRun(seconds, framesPerSecond, featuresAt, changesAt, steps = [WCAG_STEP, STRICT_CELL_STEP], measureRecording = false) {
       const { analyseCells } = await import('../tests/cellflash.mjs');
       const cells = document.createElement('canvas');
       cells.width = CELL_COLUMNS;
@@ -64,7 +64,7 @@ export function installTestHook({ stage, advance, applySettings, setPaused, setL
         const change = changesAt ? changesAt(index / framesPerSecond) : null;
         if (change) applySettings(change);
         advance(1 / framesPerSecond, featuresAt ? featuresAt(index / framesPerSecond) : undefined);
-        cellContext.drawImage(stage, 0, 0, CELL_COLUMNS, CELL_ROWS);
+        cellContext.drawImage(measureRecording ? recordCanvas() : stage, 0, 0, CELL_COLUMNS, CELL_ROWS);
         const { data } = cellContext.getImageData(0, 0, CELL_COLUMNS, CELL_ROWS);
         const light = new Float32Array(CELL_COLUMNS * CELL_ROWS);
         for (let cell = 0; cell < light.length; cell += 1) light[cell] = relativeLuminance(data[cell * 4], data[cell * 4 + 1], data[cell * 4 + 2]);

@@ -21,8 +21,8 @@ const NEVER = -1e9;
 
 const CANDIDATE_SCALES = Array.from({ length: SCALE_STEPS }, (_, step) => MIN_TIME_SCALE ** (step / (SCALE_STEPS - 1)));
 
-export function createCrossingLimiter(keyCount, aspect = DEFAULT_ASPECT) {
-  return {
+export function createCrossingLimiter(keyCount, aspect = DEFAULT_ASPECT, { cautious = false } = {}) {
+  const state = {
     keyCount,
     aspect,
     perpendicular: new Float32Array(keyCount * CELLS).fill(NaN),
@@ -37,6 +37,12 @@ export function createCrossingLimiter(keyCount, aspect = DEFAULT_ASPECT) {
     timeScale: 1,
     wanted: 1,
   };
+  if (cautious) assumeRecentPass(state);
+  return state;
+}
+
+function assumeRecentPass(state) {
+  for (let cell = 0; cell < CELLS; cell += 1) recordEvent(state, cell, MERGE_SECONDS);
 }
 
 function forgetBeam(state, key) {

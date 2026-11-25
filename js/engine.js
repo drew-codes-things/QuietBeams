@@ -225,7 +225,7 @@ export function setScreenAspects(scene, stageAspect, recordAspect = null) {
   scene.limiter.aspect = stageAspect;
   if (recordAspect === null) scene.recordLimiter = null;
   else if (scene.recordLimiter) scene.recordLimiter.aspect = recordAspect;
-  else scene.recordLimiter = createCrossingLimiter(LIMITER_KEYS, recordAspect);
+  else scene.recordLimiter = createCrossingLimiter(LIMITER_KEYS, recordAspect, { cautious: true });
 }
 
 function activeLimiters(scene) {

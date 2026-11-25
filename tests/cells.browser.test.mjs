@@ -48,6 +48,10 @@ for (const viewport of PORTRAIT_VIEWPORTS) {
   add(`sweep at party maximums, ${viewport.width}x${viewport.height}, worst phase`, { ...partyMaximum, motion: 'sweep' }, { viewport, skipSeconds: WORST_SWEEP_PHASE_SECONDS, seconds: 16 });
 }
 
+const thinWave = { ...partyMaximum, motion: 'wave', thickness: 0.5 };
+add('wave at thickness 0.5, recording 9:16 from 1280x720, no countdown', thinWave, { record: 'vertical', seconds: 10 });
+add('wave at thickness 0.5, recording 16:9 from 390x844, no countdown', thinWave, { record: 'wide', seconds: 10, viewport: PORTRAIT_VIEWPORTS[1] });
+
 const results = [];
 let failures = 0;
 async function check(name, run) {
@@ -65,13 +69,24 @@ async function check(name, run) {
 const browser = await launchChrome(root, WEB_PORT, DEBUG_PORT);
 const { evaluate, open } = browser;
 
-async function measure({ settings, fps, seconds, features, changes, viewport = DESKTOP, skipSeconds = 0 }) {
+const startRecording = (aspect) => `(() => {
+  const countdown = document.getElementById('record-countdown');
+  if (countdown.checked) countdown.click();
+  const choice = document.getElementById('record-aspect');
+  choice.value = '${aspect}';
+  choice.dispatchEvent(new Event('change'));
+  document.getElementById('record').click();
+  return true;
+})()`;
+
+async function measure({ settings, fps, seconds, features, changes, viewport = DESKTOP, skipSeconds = 0, record = null }) {
   await evaluate('localStorage.clear()').catch(() => {});
   await open(viewport);
   await evaluate('quietBeamsTest.setLowPower(false)');
   await evaluate(`quietBeamsTest.prepare(${JSON.stringify(settings)})`);
   if (skipSeconds) await evaluate(`quietBeamsTest.fastForward(${skipSeconds})`);
-  return evaluate(`quietBeamsTest.cellRun(${seconds}, ${fps}, ${features || 'null'}, ${changes || 'null'}, [0.1, ${STRICT_STEP}])`);
+  if (record) await evaluate(startRecording(record));
+  return evaluate(`quietBeamsTest.cellRun(${seconds}, ${fps}, ${features || 'null'}, ${changes || 'null'}, [0.1, ${STRICT_STEP}], ${Boolean(record)})`);
 }
 
 for (const scenario of scenarios) {
