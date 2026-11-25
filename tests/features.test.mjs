@@ -144,6 +144,20 @@ await check('switching low power dims Ambient and Ring bars but never blinks Las
   assert.ok(lowestDip('rings') < 0.5);
 });
 
+await check('a low power switch while Lasers mostly show does not dip the picture', () => {
+  const look = resolveLook({ ...settingsFromPreset('party'), style: 'ambient' });
+  const scene = createScene(PALETTES, look);
+  const lasers = { ...look, style: 'lasers' };
+  let lowest = 1;
+  for (let frame = 0; frame < 4 * FRAMES_PER_SECOND; frame += 1) {
+    const mostlyLasers = scene.styleWeights.lasers > 0.7;
+    stepScene(scene, mostlyLasers ? { ...lasers, lowPower: true } : lasers, 1 / FRAMES_PER_SECOND);
+    if (mostlyLasers) lowest = Math.min(lowest, scene.dip);
+  }
+  assert.ok(scene.styleWeights.lasers > 0.9);
+  assert.equal(lowest, 1);
+});
+
 await check('predictable mode removes drift, colour cycling, swell and particles', () => {
   const look = resolveLook({ ...settingsFromPreset('adhd'), predictable: true });
   assert.notEqual(look.motion, 'drift');

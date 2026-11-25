@@ -41,6 +41,7 @@ const REACTION_RELEASE_SECONDS = 1;
 const REACTION_MAX_SLEW_PER_SECOND = 0.8;
 const DIP_SECONDS = 0.25;
 const DIP_SWITCH_LEVEL = 0.12;
+const QUALITY_DIP_WEIGHT = 0.5;
 const RING_SECONDS = 1;
 const RING_MAX_SLEW_PER_SECOND = 0.5;
 const BASS_SHARE = 0.12;
@@ -200,7 +201,7 @@ export function requestDippedChange(scene, apply) {
 
 function driveDip(scene, look, dt) {
   const ringVisible = scene.styleWeights.rings > 0.05;
-  const qualityVisible = ringVisible || scene.styleWeights.ambient > 0.05;
+  const qualityVisible = scene.styleWeights.rings > QUALITY_DIP_WEIGHT || scene.styleWeights.ambient > QUALITY_DIP_WEIGHT;
   const wantsRing = { shape: look.ringShape || scene.ringLook.shape, bars: look.ringBars || scene.ringLook.bars };
   const ringChanged = wantsRing.shape !== scene.ringLook.shape || wantsRing.bars !== scene.ringLook.bars;
   const qualityChanged = Boolean(look.lowPower) !== scene.lowPower;
