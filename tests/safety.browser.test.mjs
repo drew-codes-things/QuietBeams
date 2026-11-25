@@ -207,11 +207,18 @@ await check('a resize repaints at the steady brightness, not dimmer', async () =
   return `${before.toFixed(4)} then ${after.toFixed(4)}`;
 });
 
-await check('the first frames after a page load rise smoothly and never flash grey', async () => {
+const IGNORE_ALPHA_OPTION = `(() => {
+  const original = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, options) {
+    return original.call(this, type, options && { ...options, alpha: true });
+  };
+})();`;
+
+async function assertSmoothLoad(extraSource) {
   await evaluate('localStorage.clear()').catch(() => {});
   await open(DESKTOP);
   await evaluate(`localStorage.setItem(${JSON.stringify(STORAGE_KEY)}, ${JSON.stringify(JSON.stringify(settingsFromPreset('party')))})`);
-  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: LOAD_SAMPLER });
+  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `${extraSource}\n${LOAD_SAMPLER}` });
   await open(DESKTOP);
   await sleep(LOAD_SAMPLE_MS + SETTLE_MS);
   await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
@@ -222,7 +229,11 @@ await check('the first frames after a page load rise smoothly and never flash gr
   assert.ok(biggestStep <= LOAD_STEP_LIMIT, `mean luminance stepped by ${biggestStep.toFixed(3)} between two frames while loading`);
   assert.ok(Math.max(...means) <= steady + LOAD_OVERSHOOT_LIMIT, `mean luminance reached ${Math.max(...means).toFixed(3)} while loading, steady ${steady.toFixed(3)}`);
   return `first ${means[0].toFixed(3)}, highest ${Math.max(...means).toFixed(3)}, steady ${steady.toFixed(3)}, ${means.length} frames`;
-});
+}
+
+await check('the first frames after a page load rise smoothly and never flash grey', () => assertSmoothLoad(''));
+
+await check('the first frames stay smooth in a browser that ignores the opaque canvas option', () => assertSmoothLoad(IGNORE_ALPHA_OPTION));
 
 await check('asking for the test hook on a copy without it does not throw', async () => {
   await send('Network.enable');

@@ -24,8 +24,11 @@ function strokeWithAlpha(context, totalAlpha) {
 
 export function capLight(context, width, height, level) {
   const channel = Math.round(Math.min(1, Math.max(0, level)) * 255);
-  context.globalCompositeOperation = 'darken';
   context.globalAlpha = 1;
+  context.globalCompositeOperation = 'destination-over';
+  context.fillStyle = 'rgb(0, 0, 0)';
+  context.fillRect(0, 0, width, height);
+  context.globalCompositeOperation = 'darken';
   context.fillStyle = `rgb(${channel}, ${channel}, ${channel})`;
   context.fillRect(0, 0, width, height);
   context.globalCompositeOperation = 'source-over';
@@ -72,5 +75,8 @@ export function resizeKeepingPicture(canvas, width, height) {
   snapshot.getContext('2d').drawImage(canvas, 0, 0);
   canvas.width = width;
   canvas.height = height;
-  openOpaqueContext(canvas).drawImage(snapshot, 0, 0, width, height);
+  const context = openOpaqueContext(canvas);
+  context.fillStyle = 'rgb(0, 0, 0)';
+  context.fillRect(0, 0, width, height);
+  context.drawImage(snapshot, 0, 0, width, height);
 }
