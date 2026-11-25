@@ -280,6 +280,31 @@ await check('a finished session ends fully black and Play restarts it smoothly',
   return `ended at ${darkMean.toFixed(5)}, restart biggest step ${biggestStep.toFixed(3)} over ${means.length} frames`;
 });
 
+await check('a session that runs out while paused is finished at once and one Play restarts it', async () => {
+  await fresh(settingsFromPreset('party'));
+  await sleep(PAUSE_GAP_MS);
+  await evaluate("probe.key(' ')");
+  assert.equal(await evaluate("document.getElementById('play-pause').textContent"), 'Play');
+  await evaluate(`(() => {
+    const select = document.getElementById('session-minutes');
+    select.value = '${SESSION_MINUTES}';
+    select.dispatchEvent(new Event('change'));
+    const real = performance.now.bind(performance);
+    performance.now = () => real() + ${(SESSION_MINUTES * 60 + 1) * 1000};
+    return true;
+  })()`);
+  await sleep(TIMER_TICKS_MS);
+  assert.match(await evaluate("document.getElementById('timer-status').textContent"), /^Session finished/);
+  await sleep(PAUSE_GAP_MS);
+  await evaluate("probe.key(' ')");
+  assert.equal(await evaluate("document.getElementById('play-pause').textContent"), 'Pause');
+  await sleep(RESTART_SAMPLE_MS);
+  assert.doesNotMatch(await evaluate("document.getElementById('timer-status').textContent"), /^Session finished/);
+  const mean = await evaluate('probe.meanNow()');
+  assert.ok(mean > LIT_MEAN_MINIMUM, `the picture did not come back after one Play, mean ${mean.toFixed(4)}`);
+  return `mean after Play ${mean.toFixed(4)}`;
+});
+
 const copyOfApp = makeScratchDirectory('quiet-beams-sw-');
 const TEST_ONLY_FILES = ['js/testhook.js'];
 for (const entry of [...readFileSync(join(root, 'deploy/files.txt'), 'utf8').split('\n').filter(Boolean), ...TEST_ONLY_FILES]) {
