@@ -13,10 +13,10 @@ export function createRenderer(canvas, getMedia) {
     }
   }
 
-  function drawStyle(id, context, width, height, scene, look, fade) {
+  function drawStyle(id, context, width, height, scene, fade) {
     if (id === 'lasers') drawFrame(context, width, height, buildFrame(scene), fade);
-    else if (id === 'ambient') drawAmbient(context, width, height, scene, getMedia(), look.lowPower);
-    else drawRings(context, width, height, scene, look, getMedia());
+    else if (id === 'ambient') drawAmbient(context, width, height, scene, getMedia());
+    else drawRings(context, width, height, scene, getMedia());
   }
 
   return {
@@ -25,7 +25,7 @@ export function createRenderer(canvas, getMedia) {
       resizeKeepingPicture(canvas, width, height);
       sizeLayers(width, height);
     },
-    paint(scene, look, fade) {
+    paint(scene, fade) {
       const { width, height } = canvas;
       sizeLayers(width, height);
       const target = canvas.getContext('2d');
@@ -34,7 +34,7 @@ export function createRenderer(canvas, getMedia) {
         const weight = scene.styleWeights[id];
         if (weight < MIN_STYLE_WEIGHT) continue;
         const layer = layers[id];
-        drawStyle(id, layer.getContext('2d'), width, height, scene, look, fade);
+        drawStyle(id, layer.getContext('2d'), width, height, scene, fade);
         const total = mixed + weight;
         target.globalAlpha = mixed === 0 ? 1 : weight / total;
         target.drawImage(layer, 0, 0);

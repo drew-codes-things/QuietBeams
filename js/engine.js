@@ -1,3 +1,5 @@
+import { createCrossingLimiter, measureCrossings, steerTimeScale } from './crossings.js';
+
 export const LIMITS = Object.freeze({
   speed: Object.freeze({ min: 0.1, max: 1.2, step: 0.05 }),
   brightness: Object.freeze({ min: 0.1, max: 0.8, step: 0.05 }),
@@ -36,8 +38,13 @@ const GOLDEN_FRACTION = 0.381966;
 const REACTION_ATTACK_SECONDS = 0.35;
 const REACTION_RELEASE_SECONDS = 1;
 const REACTION_MAX_SLEW_PER_SECOND = 0.8;
+const DIP_SECONDS = 0.25;
+const DIP_SWITCH_LEVEL = 0.12;
+const RING_SECONDS = 1;
+const RING_MAX_SLEW_PER_SECOND = 0.5;
 const BASS_SHARE = 0.12;
 const LEVEL_SHARE = 0.08;
+const MAX_RED_SHARE = 0.7;
 const WARM_GREEN_CUT = 0.1;
 const WARM_BLUE_CUT = 0.3;
 const EXTRA_LOOK = Object.freeze({
@@ -118,7 +125,15 @@ export function createScene(palettes, look) {
     styleWeights: Object.fromEntries(STYLES.map((id) => [id, id === full.style ? 1 : 0])),
     reaction: { bass: 0, level: 0, treble: 0 },
     spectrum: new Float32Array(SPECTRUM_POINTS),
+    ringSpectrum: new Float32Array(SPECTRUM_POINTS),
+    ringFirstStage: new Float32Array(SPECTRUM_POINTS),
+    dip: 1,
+    dipTarget: 1,
+    pendingChange: null,
+    ringLook: { shape: look.ringShape || 'circle', bars: look.ringBars || 64 },
+    lowPower: Boolean(look.lowPower),
     time: 0,
+    limiter: createCrossingLimiter(MOTIONS.length * LIMITS.beams.max),
     hue: 0,
     pulsePhase: 0,
     speed: look.speed,
@@ -147,6 +162,12 @@ function followFeature(current, target, dt) {
   return clamp(next, current - limit, current + limit);
 }
 
+function followRing(current, target, dt) {
+  const next = current + (target - current) * (1 - Math.exp(-dt / RING_SECONDS));
+  const limit = RING_MAX_SLEW_PER_SECOND * dt;
+  return clamp(next, current - limit, current + limit);
+}
+
 function followFeatures(scene, features, dt) {
   for (const band of ['bass', 'level', 'treble']) {
     scene.reaction[band] = followFeature(scene.reaction[band], unitOrZero(features[band]), dt);
@@ -154,6 +175,8 @@ function followFeatures(scene, features, dt) {
   const incoming = features.spectrum || [];
   for (let index = 0; index < scene.spectrum.length; index += 1) {
     scene.spectrum[index] = followFeature(scene.spectrum[index], unitOrZero(incoming[index]), dt);
+    scene.ringFirstStage[index] = followRing(scene.ringFirstStage[index], unitOrZero(incoming[index]), dt);
+    scene.ringSpectrum[index] = followRing(scene.ringSpectrum[index], scene.ringFirstStage[index], dt);
   }
 }
 
@@ -165,6 +188,32 @@ export function reactionBoosts(scene) {
     speed: 1 + strength * clamp(LIMITS.reactionSpeed.max * level, 0, LIMITS.reactionSpeed.max),
     spread: 1 + strength * clamp(LIMITS.reactionSpread.max * bass, 0, LIMITS.reactionSpread.max),
   };
+}
+
+export function requestDippedChange(scene, apply) {
+  if (scene.pendingChange) return;
+  scene.pendingChange = apply;
+  scene.dipTarget = 0;
+}
+
+function driveDip(scene, look, dt) {
+  const ringVisible = scene.styleWeights.rings > 0.05;
+  const wantsRing = { shape: look.ringShape || scene.ringLook.shape, bars: look.ringBars || scene.ringLook.bars };
+  const ringChanged = wantsRing.shape !== scene.ringLook.shape || wantsRing.bars !== scene.ringLook.bars;
+  const qualityChanged = Boolean(look.lowPower) !== scene.lowPower;
+  if (ringChanged && !ringVisible) scene.ringLook = wantsRing;
+  else if (ringChanged || qualityChanged) {
+    requestDippedChange(scene, () => {
+      scene.ringLook = wantsRing;
+      scene.lowPower = Boolean(look.lowPower);
+    });
+  }
+  scene.dip = lerp(scene.dip, scene.dipTarget, 1 - Math.exp(-dt / DIP_SECONDS));
+  if (scene.pendingChange && scene.dip < DIP_SWITCH_LEVEL) {
+    scene.pendingChange();
+    scene.pendingChange = null;
+    scene.dipTarget = 1;
+  }
 }
 
 export function stepScene(scene, look, elapsedSeconds, features = {}) {
@@ -181,7 +230,8 @@ export function stepScene(scene, look, elapsedSeconds, features = {}) {
   approach(scene, 'bgDim', clamp(extras.bgDim, 0, LIMITS.bgDim.max), amount);
   approach(scene, 'particleLevel', extras.particles ? 1 : 0, amount);
   for (const id of STYLES) scene.styleWeights[id] = lerp(scene.styleWeights[id], id === extras.style ? 1 : 0, amount);
-  scene.fade = clamp(extras.fade, 0, 1);
+  approach(scene, 'fade', clamp(extras.fade, 0, 1), amount);
+  driveDip(scene, extras, dt);
   followFeatures(scene, features, dt);
   const boosts = reactionBoosts(scene);
   approach(scene, 'speed', clamp(look.speed, LIMITS.speed.min, LIMITS.speed.max), amount);
@@ -200,17 +250,34 @@ export function stepScene(scene, look, elapsedSeconds, features = {}) {
   for (const id of Object.keys(scene.paletteWeights)) {
     scene.paletteWeights[id] = lerp(scene.paletteWeights[id], id === look.palette ? 1 : 0, amount);
   }
-  scene.time += dt * Math.min(scene.speed * boosts.speed, LIMITS.speed.max) * scene.motionAmount;
+  const sceneSecondsPerRealSecond = Math.min(scene.speed * boosts.speed, LIMITS.speed.max) * scene.motionAmount;
+  const sceneBefore = scene.time;
+  scene.time += dt * sceneSecondsPerRealSecond * scene.limiter.timeScale;
+  measureCrossings(scene.limiter, beamLines(scene), { realDt: dt, sceneDt: scene.time - sceneBefore, sceneSecondsPerRealSecond });
+  steerTimeScale(scene.limiter, dt);
   const hueRate = Math.min(scene.speed * scene.hueRate, LIMITS.hueRate.max);
   scene.hue = wrap(scene.hue + dt * hueRate);
   const pulseHz = Math.min(scene.pulseHz * scene.speed, LIMITS.pulseHz.max);
   scene.pulsePhase = wrap(scene.pulsePhase + dt * pulseHz);
 }
 
+function limitRedShare(color) {
+  const [red, green, blue] = color;
+  const total = red + green + blue;
+  if (total <= 0 || red / total <= MAX_RED_SHARE) return color;
+  const others = green + blue;
+  const wantedOthers = (red * (1 - MAX_RED_SHARE)) / MAX_RED_SHARE;
+  if (others <= 0) return [red, wantedOthers / 2, wantedOthers / 2];
+  const lift = wantedOthers / others;
+  return [red, green * lift, blue * lift];
+}
+
 function applyWarmth(color, warmth) {
   const [red, green, blue] = color;
-  if (warmth >= 0) return [red, green * (1 - WARM_GREEN_CUT * warmth), blue * (1 - WARM_BLUE_CUT * warmth)];
-  return [red * (1 + WARM_BLUE_CUT * warmth), green * (1 + WARM_GREEN_CUT * warmth), blue];
+  const warmed = warmth >= 0
+    ? [red, green * (1 - WARM_GREEN_CUT * warmth), blue * (1 - WARM_BLUE_CUT * warmth)]
+    : [red * (1 + WARM_BLUE_CUT * warmth), green * (1 + WARM_GREEN_CUT * warmth), blue];
+  return limitRedShare(warmed);
 }
 
 function blendedColor(scene, position) {
@@ -233,7 +300,7 @@ export const paletteColor = (scene, position) => blendedColor(scene, wrap(positi
 
 export function effectiveBrightness(scene) {
   const boosted = Math.min(scene.brightness * reactionBoosts(scene).brightness, LIMITS.brightness.max);
-  return boosted * scene.fade;
+  return boosted * scene.fade * scene.dip;
 }
 
 export function backgroundColor(scene) {
@@ -246,16 +313,32 @@ export function pulseFactor(scene) {
   return 1 - depth * 0.5 * (1 + Math.sin(Math.PI * 2 * scene.pulsePhase));
 }
 
+const beamUnit = (index) => wrap(0.5 + index * GOLDEN_FRACTION);
+
+function beamLines(scene) {
+  const lines = [];
+  for (let index = 0; index < LIMITS.beams.max; index += 1) {
+    const level = clamp(scene.countFloat - index, 0, 1);
+    if (level < 0.001) break;
+    MOTIONS.forEach((id, motionIndex) => {
+      const motionWeight = scene.motionWeights[id];
+      if (motionWeight < 0.001) return;
+      const shape = GEOMETRY[id](beamUnit(index), scene.time, index);
+      lines.push({ key: motionIndex * LIMITS.beams.max + index, x: shape.x, y: shape.y, dx: Math.cos(shape.angle), dy: Math.sin(shape.angle), weight: level * motionWeight * scene.styleWeights.lasers });
+    });
+  }
+  return lines;
+}
+
 export function buildFrame(scene) {
   const beams = [];
-  const layoutCount = Math.max(1, scene.countFloat);
   const pulse = pulseFactor(scene);
   const brightness = effectiveBrightness(scene);
   const width = BASE_BEAM_WIDTH * scene.softness * scene.thickness * reactionBoosts(scene).spread;
   for (let index = 0; index < LIMITS.beams.max; index += 1) {
     const level = clamp(scene.countFloat - index, 0, 1);
     if (level < 0.001) break;
-    const unit = Math.min(1, (index + 0.5) / layoutCount);
+    const unit = beamUnit(index);
     const color = blendedColor(scene, wrap(index * GOLDEN_FRACTION + scene.hue));
     for (const id of MOTIONS) {
       const weight = scene.motionWeights[id];
@@ -274,7 +357,7 @@ export function buildFrame(scene) {
       });
     }
   }
-  return { beams, background: backgroundColor(scene) };
+  return { beams, background: backgroundColor(scene), lightCap: brightness };
 }
 
 export function estimateLuminance(frame) {

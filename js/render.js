@@ -22,6 +22,15 @@ function strokeWithAlpha(context, totalAlpha) {
   }
 }
 
+export function capLight(context, width, height, level) {
+  const channel = Math.round(Math.min(1, Math.max(0, level)) * 255);
+  context.globalCompositeOperation = 'darken';
+  context.globalAlpha = 1;
+  context.fillStyle = `rgb(${channel}, ${channel}, ${channel})`;
+  context.fillRect(0, 0, width, height);
+  context.globalCompositeOperation = 'source-over';
+}
+
 export function drawFrame(context, width, height, frame, fadeAlpha) {
   const [red, green, blue] = frame.background;
   context.globalCompositeOperation = 'source-over';
@@ -51,6 +60,7 @@ export function drawFrame(context, width, height, frame, fadeAlpha) {
   }
   context.globalAlpha = 1;
   context.globalCompositeOperation = 'source-over';
+  capLight(context, width, height, frame.lightCap);
 }
 
 export function resizeKeepingPicture(canvas, width, height) {

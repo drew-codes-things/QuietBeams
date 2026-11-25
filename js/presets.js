@@ -75,7 +75,7 @@ export const PRESETS = Object.freeze([
   {
     id: 'party',
     label: 'Party',
-    summary: 'Bright, colourful and rhythmic, capped well under the flash limit.',
+    summary: 'Bright, colourful and rhythmic, with slow, eased motion and no strobe.',
     speed: 1.2, brightness: 0.75, palette: 'vivid', beams: 12, motion: 'fan',
     pulseHz: 1.2, pulseDepth: 0.3, softness: 0.9, hueRate: 0.02,
     background: [6, 4, 12], soundKind: 'pad',

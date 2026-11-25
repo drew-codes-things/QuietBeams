@@ -1,5 +1,6 @@
 import { backgroundColor, effectiveBrightness, paletteColor, reactionBoosts } from './engine.js';
 import { drawCover, imageAlpha } from './media.js';
+import { capLight } from './render.js';
 
 const GOLDEN_FRACTION = 0.381966;
 const BLOB_COUNT = 5;
@@ -41,7 +42,7 @@ function paintBackground(context, width, height, scene, media) {
   context.fillRect(0, 0, width, height);
   if (!media.background) return;
   const boosts = reactionBoosts(scene);
-  context.globalAlpha = imageAlpha(media.background.luminance, effectiveBrightness(scene), scene.bgDim);
+  context.globalAlpha = imageAlpha(media.background, effectiveBrightness(scene), scene.bgDim);
   drawCover(context, media.background.canvas, width, height, 1 + BACKGROUND_ZOOM * (boosts.brightness - 1) * 5);
   context.globalAlpha = 1;
 }
@@ -68,7 +69,8 @@ function drawParticles(context, width, height, scene, lowPower) {
   context.globalCompositeOperation = 'source-over';
 }
 
-export function drawAmbient(context, width, height, scene, media, lowPower = false) {
+export function drawAmbient(context, width, height, scene, media) {
+  const lowPower = scene.lowPower;
   paintBackground(context, width, height, scene, media);
   const shortSide = Math.min(width, height);
   const brightness = effectiveBrightness(scene);
@@ -99,11 +101,12 @@ export function drawAmbient(context, width, height, scene, media, lowPower = fal
   context.globalAlpha = 1;
   context.globalCompositeOperation = 'source-over';
   drawParticles(context, width, height, scene, lowPower);
+  capLight(context, width, height, brightness);
 }
 
 export function ringAmplitudes(scene, count, smoothing) {
   const half = Math.max(1, count / 2);
-  const source = scene.spectrum;
+  const source = scene.ringSpectrum;
   const strength = scene.reactionStrength;
   const values = new Float32Array(count);
   for (let index = 0; index < count; index += 1) {
@@ -202,27 +205,27 @@ function drawCentreImage(context, scene, geometry, media, brightness) {
   context.beginPath();
   context.arc(geometry.cx, geometry.cy, radius, 0, FULL_TURN);
   context.clip();
-  context.globalAlpha = imageAlpha(media.centre.luminance, brightness, 0);
+  context.globalAlpha = imageAlpha(media.centre, brightness, 0);
   context.translate(geometry.cx - radius, geometry.cy - radius);
   drawCover(context, media.centre.canvas, radius * 2, radius * 2);
   context.restore();
 }
 
-export function drawRings(context, width, height, scene, look, media) {
+export function drawRings(context, width, height, scene, media) {
   paintBackground(context, width, height, scene, media);
   const shortSide = Math.min(width, height);
   const brightness = effectiveBrightness(scene);
-  drawParticles(context, width, height, scene, look.lowPower);
-  const count = look.lowPower ? Math.min(look.ringBars, RING_BARS_LOW_POWER_LIMIT) : look.ringBars;
+  drawParticles(context, width, height, scene, scene.lowPower);
+  const count = scene.lowPower ? Math.min(scene.ringLook.bars, RING_BARS_LOW_POWER_LIMIT) : scene.ringLook.bars;
   const amplitudes = ringAmplitudes(scene, count, scene.ringSmoothing);
-  const geometry = shapeGeometry(look.ringShape, width, height, count, amplitudes, scene);
+  const geometry = shapeGeometry(scene.ringLook.shape, width, height, count, amplitudes, scene);
   context.globalCompositeOperation = 'lighter';
   context.lineCap = 'round';
   context.lineJoin = 'round';
   context.strokeStyle = ringGradient(context, scene, width);
   const baseWidth = shortSide * 0.004;
   const glow = 0.3 + 0.7 * scene.ringGlow;
-  const passes = look.lowPower ? RING_GLOW_PASSES.slice(1) : RING_GLOW_PASSES;
+  const passes = scene.lowPower ? RING_GLOW_PASSES.slice(1) : RING_GLOW_PASSES;
   passes.forEach((pass, passIndex) => {
     context.globalAlpha = Math.min(1, brightness * pass.alpha * 2 * (passIndex === passes.length - 1 ? 1 : glow));
     context.lineWidth = baseWidth * pass.widthScale;
@@ -245,4 +248,5 @@ export function drawRings(context, width, height, scene, look, media) {
   context.globalAlpha = 1;
   context.globalCompositeOperation = 'source-over';
   drawCentreImage(context, scene, geometry, media, brightness);
+  capLight(context, width, height, brightness);
 }
