@@ -14,6 +14,7 @@ const SIZES = [[360, 740], [390, 844], [430, 932]];
 const MIN_TARGET = 43.5;
 const FRAME_SAMPLE_MS = 3000;
 const SETTLE_MS = 1500;
+const PRESS_TRANSITION_SETTLE_MS = 400;
 const IPHONE_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1';
 const MEDIAN_FRAME_LIMIT_MS = 40;
 const results = [];
@@ -45,7 +46,7 @@ const tap = async (selector) => {
   const box = await evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.scrollIntoView({ block: 'center' }); const rect = node.getBoundingClientRect(); return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }; })()`);
   await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [box] });
   await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await sleep(120);
+  await sleep(PRESS_TRANSITION_SETTLE_MS);
 };
 const targetReport = (width) => evaluate(`(() => {
   const bad = [];
