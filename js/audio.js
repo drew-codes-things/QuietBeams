@@ -1,3 +1,6 @@
+import { clamp } from './engine.js';
+import { getAudioHub } from './audiocontext.js';
+
 const MAX_LEVEL = 0.12;
 const FADE_SECONDS = 1.5;
 const FADE_TIME_CONSTANT = FADE_SECONDS / 5;
@@ -8,6 +11,12 @@ const PAD_FREQUENCIES = Object.freeze([110, 164.81, 220.4]);
 const NOISE_SECONDS = 4;
 const BROWN_STEP = 0.02;
 const BROWN_GAIN = 3.5;
+const VOLUME_TIME_CONSTANT = 0.2;
+const CHIME_FREQUENCIES = Object.freeze([523.25, 659.25]);
+const CHIME_LEVEL = 0.05;
+const CHIME_RISE_SECONDS = 0.4;
+const CHIME_DECAY_CONSTANT = 0.5;
+const CHIME_SECONDS = 3;
 
 function brownSamples(count, random) {
   const samples = new Float32Array(count);
@@ -74,11 +83,15 @@ function buildNoise(context, output) {
 
 const BUILDERS = Object.freeze({ pad: buildPad, noise: buildNoise });
 
-export function createAudio() {
-  let context = null;
+export function createAudio(getHub = getAudioHub) {
   let current = null;
+  let volume = 1;
 
-  function fadeOutCurrent() {
+  function applyVolume(hub) {
+    hub.master.gain.setTargetAtTime(volume, hub.context.currentTime, VOLUME_TIME_CONSTANT);
+  }
+
+  function fadeOutCurrent(context) {
     if (!current) return;
     const { gain, sources } = current;
     const now = context.currentTime;
@@ -89,14 +102,15 @@ export function createAudio() {
 
   function play(kind) {
     if (current && current.kind === kind) return true;
-    const AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext;
-    if (!AudioContextClass) return false;
-    context = context || new AudioContextClass();
+    const hub = getHub();
+    if (!hub) return false;
+    const { context } = hub;
     if (context.state === 'suspended') context.resume();
-    fadeOutCurrent();
+    fadeOutCurrent(context);
+    applyVolume(hub);
     const gain = context.createGain();
     gain.gain.value = 0;
-    gain.connect(context.destination);
+    gain.connect(hub.master);
     const sources = BUILDERS[kind](context, gain);
     sources.forEach((source) => source.start());
     gain.gain.setTargetAtTime(MAX_LEVEL, context.currentTime, FADE_TIME_CONSTANT);
@@ -105,8 +119,34 @@ export function createAudio() {
   }
 
   function stop() {
-    fadeOutCurrent();
+    const hub = getHub();
+    if (hub) fadeOutCurrent(hub.context);
   }
 
-  return { play, stop };
+  function setVolume(next) {
+    volume = clamp(next, 0, 1);
+    const hub = getHub();
+    if (hub) applyVolume(hub);
+  }
+
+  function chime() {
+    const hub = getHub();
+    if (!hub) return;
+    const { context } = hub;
+    const now = context.currentTime;
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    gain.connect(hub.master);
+    gain.gain.linearRampToValueAtTime(CHIME_LEVEL, now + CHIME_RISE_SECONDS);
+    gain.gain.setTargetAtTime(0, now + CHIME_RISE_SECONDS, CHIME_DECAY_CONSTANT);
+    CHIME_FREQUENCIES.forEach((frequency) => {
+      const oscillator = context.createOscillator();
+      oscillator.frequency.value = frequency;
+      oscillator.connect(gain);
+      oscillator.start(now);
+      oscillator.stop(now + CHIME_SECONDS);
+    });
+  }
+
+  return { play, stop, setVolume, chime };
 }
