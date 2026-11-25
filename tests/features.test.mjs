@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LIMITS, STYLES, createScene, stepScene, buildFrame, estimateLuminance, effectiveBrightness } from '../js/engine.js';
+import { LIMITS, STYLES, srgbToLinear, createScene, stepScene, buildFrame, estimateLuminance, effectiveBrightness } from '../js/engine.js';
 import { PALETTES, PRESETS } from '../js/presets.js';
 import { resolveLook, sanitizeSettings, settingsFromPreset, addCustomPreset, sanitizeCustomPresets, MAX_CUSTOM_PRESETS } from '../js/settings.js';
 import { createFeatureReader, describeDisplayAudioSupport, resampleSpectrum } from '../js/analysis.js';
-import { SourceError, createAudioInput } from '../js/audioinput.js';
+import { SourceError, SourceSupersededError, createAudioInput } from '../js/audioinput.js';
 import { ASPECTS, cleanWatermark, pickFormat, targetSize } from '../js/recorder.js';
 import { SESSION_FADE_SECONDS, focusPhase, formatClock, sessionFade } from '../js/timers.js';
 import { ringAmplitudes } from '../js/styles.js';
@@ -304,15 +304,97 @@ await check('ring bars are mirrored left to right and stay smooth', () => {
   assert.ok(biggestStep < 0.2);
 });
 
-await check('a picture can never be brighter than the brightness cap allows', () => {
-  for (const luminance of [0.01, 0.2, 0.9]) {
+await check('a picture is capped on its mean and on its brightest pixel, in linear light', () => {
+  const ceilingOf = (brightness) => srgbToLinear(brightness * 255);
+  const pictures = [{ mean: 0.01, peak: 0.02 }, { mean: 0.52, peak: 1 }, { mean: 0.3, peak: 0.95 }, { mean: 0.9, peak: 1 }];
+  for (const image of pictures) {
     for (const brightness of [0.1, 0.3, 0.8]) {
-      const alpha = imageAlpha(luminance, brightness, 0);
-      assert.ok(alpha * luminance <= 0.35 * brightness + 1e-9);
-      assert.ok(alpha <= 1);
+      const alpha = imageAlpha(image, brightness, 0);
+      assert.ok(alpha <= 1 && alpha >= 0);
+      assert.ok(alpha * image.mean <= 0.35 * ceilingOf(brightness) + 1e-9, `mean ${image.mean} at ${brightness}`);
+      assert.ok(alpha * image.peak <= ceilingOf(brightness) + 1e-9, `peak ${image.peak} at ${brightness}`);
     }
   }
-  assert.equal(imageAlpha(0.5, 0.8, 0.9) <= 0.1 + 1e-9, true);
+  assert.equal(imageAlpha({ mean: 0.5, peak: 0.6 }, 0.8, 0.9) <= 0.1 + 1e-9, true);
+});
+
+await check('striped pictures are measured in linear light, not as an average of encoded values', async () => {
+  const { prepareImage } = await import('../js/media.js');
+  const size = 64;
+  const data = new Uint8ClampedArray(size * size * 4);
+  for (let index = 0; index < size * size; index += 1) {
+    const level = Math.floor(index / size) % 2 === 0 ? 255 : 0;
+    data.set([level, level, level, 255], index * 4);
+  }
+  const fakeContext = { getImageData: () => ({ data }), drawImage() {}, };
+  const fakeCanvas = { width: size, height: size, getContext: () => fakeContext };
+  globalThis.document = { createElement: () => fakeCanvas };
+  const measured = prepareImage({ width: size, height: size }, 0);
+  delete globalThis.document;
+  assert.ok(Math.abs(measured.mean - 0.5) < 0.01, `mean ${measured.mean}`);
+  assert.equal(measured.peak, 1);
+  const alpha = imageAlpha(measured, 0.8, 0);
+  assert.ok(alpha * measured.peak <= srgbToLinear(0.8 * 255) + 1e-9);
+});
+
+await check('a second microphone click cannot leave the first stream running', async () => {
+  const stopped = [];
+  let release;
+  let streams = 0;
+  const open = () => {
+    streams += 1;
+    const id = streams;
+    return { getTracks: () => [{ stop: () => stopped.push(id), addEventListener() {} }], getAudioTracks: () => [{ stop: () => stopped.push(id), addEventListener() {} }] };
+  };
+  const gates = [];
+  const devices = { getUserMedia: () => new Promise((resolve) => gates.push(() => resolve(open()))) };
+  const input = createAudioInput({ getHub: fakeHub, mediaDevices: devices });
+  const first = input.startMic();
+  const second = input.startMic();
+  gates[0]();
+  await assert.rejects(first, SourceSupersededError);
+  gates[1]();
+  await second;
+  assert.deepEqual(stopped, [1]);
+  assert.equal(input.activeKind(), 'mic');
+  input.stop();
+  assert.deepEqual(stopped, [1, 2]);
+  release = null;
+});
+
+await check('turning the source off while a request is pending stops the late stream', async () => {
+  const stopped = [];
+  let finish;
+  const devices = { getUserMedia: () => new Promise((resolve) => { finish = () => resolve({ getTracks: () => [{ stop: () => stopped.push('late'), addEventListener() {} }], getAudioTracks: () => [] }); }) };
+  const input = createAudioInput({ getHub: fakeHub, mediaDevices: devices });
+  const pending = input.startMic();
+  input.stop();
+  finish();
+  await assert.rejects(pending, SourceSupersededError);
+  assert.deepEqual(stopped, ['late']);
+  assert.equal(input.activeKind(), 'builtin');
+});
+
+await check('a music file can be chosen again and again with one media element source', async () => {
+  let created = 0;
+  const hub = () => {
+    const node = () => ({ connect() {}, disconnect() {}, gain: { value: 0 } });
+    return { context: { state: 'running', createMediaElementSource: () => { created += 1; return node(); }, createGain: node }, analysisBus: node(), recordBus: node(), master: node() };
+  };
+  globalThis.URL.createObjectURL = () => 'blob:fake';
+  globalThis.URL.revokeObjectURL = () => {};
+  const element = { play: async () => {}, pause() {}, removeAttribute() {}, load() {}, set src(value) { this.value = value; } };
+  const input = createAudioInput({ getHub: hub, mediaDevices: {} });
+  const sharedHub = hub();
+  const reuse = createAudioInput({ getHub: () => sharedHub, mediaDevices: {} });
+  const originalCreate = sharedHub.context.createMediaElementSource;
+  let calls = 0;
+  sharedHub.context.createMediaElementSource = (...args) => { calls += 1; return originalCreate(...args); };
+  await reuse.startFile({ name: 'one.wav' }, element);
+  await reuse.startFile({ name: 'two.wav' }, element);
+  await reuse.startFile({ name: 'three.wav' }, element);
+  assert.equal(calls, 1);
+  assert.equal(input.activeKind(), 'builtin');
 });
 
 await check('the deploy list covers every file the page and the service worker use, and every listed file exists', () => {
@@ -321,7 +403,8 @@ await check('the deploy list covers every file the page and the service worker u
   const worker = readFileSync(join(projectRoot, 'sw.js'), 'utf8');
   const cached = [...worker.matchAll(/'\.\/([^']+)'/g)].map((match) => match[1]);
   for (const file of cached) assert.ok(listed.has(file), `${file} is cached by the service worker but not in deploy/files.txt`);
-  for (const file of readdirSync(join(projectRoot, 'js'))) assert.ok(listed.has(`js/${file}`), `js/${file} is not in deploy/files.txt`);
+  for (const file of readdirSync(join(projectRoot, 'js'))) assert.ok(listed.has(`js/${file}`) || file === 'testhook.js', `js/${file} is not in deploy/files.txt`);
+  assert.ok(!listed.has('js/testhook.js') && !cached.includes('js/testhook.js'), 'the test hook must not be deployed or cached');
   const page = readFileSync(join(projectRoot, 'index.html'), 'utf8');
   for (const [, reference] of page.matchAll(/(?:href|src)="([^"#]+)"/g)) {
     if (reference.startsWith('http') || reference.includes('?')) continue;

@@ -6,8 +6,16 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const scratchDirectories = new Set();
 const spawnedProcesses = new Set();
+export function killProcessGroup(child, signal) {
+  try {
+    process.kill(-child.pid, signal);
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
+  }
+}
+
 const cleanUp = () => {
-  spawnedProcesses.forEach((child) => child.kill('SIGKILL'));
+  spawnedProcesses.forEach((child) => killProcessGroup(child, 'SIGKILL'));
   spawnedProcesses.clear();
   for (const directory of scratchDirectories) rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   scratchDirectories.clear();
@@ -37,7 +45,7 @@ export const DESKTOP = { width: 1280, height: 720, deviceScaleFactor: 1, mobile:
 export async function launchChrome(root, webPort, debugPort) {
   const children = [];
   const run = (command, args) => {
-    const child = spawn(command, args, { stdio: 'ignore' });
+    const child = spawn(command, args, { stdio: 'ignore', detached: true });
     children.push(child);
     spawnedProcesses.add(child);
     return child;
@@ -107,7 +115,7 @@ export async function launchChrome(root, webPort, debugPort) {
   };
   const close = () => {
     socket.close();
-    children.forEach((child) => child.kill());
+    children.forEach((child) => killProcessGroup(child, 'SIGKILL'));
   };
   return { send, evaluate, open, close, problems };
 }

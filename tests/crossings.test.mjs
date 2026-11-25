@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { LIMITS, MOTIONS, createScene, stepScene, buildFrame } from '../js/engine.js';
+import { passLasts, staysWithinPassLimit } from '../js/crossings.js';
+import { PALETTES, PRESETS } from '../js/presets.js';
+import { resolveLook, settingsFromPreset } from '../js/settings.js';
+
+const ASPECT = 16 / 9;
+const COLUMNS = 64;
+const ROWS = 36;
+const CELL_OFFSET = 0.37;
+const SETTLE_SECONDS = 8;
+const MEASURE_SECONDS = 40;
+const PASS_LIMIT = 3;
+const BEAM_REACH = 2.1;
+const MAX_JUMP = 0.4;
+const results = [];
+let failures = 0;
+
+function check(name, run) {
+  try {
+    const detail = run();
+    results.push(`ok   ${name}${detail ? `  ${detail}` : ''}`);
+  } catch (error) {
+    failures += 1;
+    results.push(`FAIL ${name}\n     ${error.message}`);
+  }
+}
+
+function recordPasses(scene, previous, passes, time, dt) {
+  const frame = buildFrame(scene);
+  const present = new Set();
+  for (const beam of frame.beams) {
+    if (beam.intensity < 0.02 * LIMITS.brightness.max) continue;
+    const key = `${beam.motion}:${beam.slot}`;
+    present.add(key);
+    const before = previous.get(key) || new Float32Array(COLUMNS * ROWS).fill(NaN);
+    const next = new Float32Array(COLUMNS * ROWS);
+    for (let row = 0; row < ROWS; row += 1) {
+      for (let column = 0; column < COLUMNS; column += 1) {
+        const cell = row * COLUMNS + column;
+        const offsetX = ((column + CELL_OFFSET) / COLUMNS) * ASPECT - beam.x * ASPECT;
+        const offsetY = (row + CELL_OFFSET) / ROWS - beam.y;
+        const along = offsetX * beam.dx + offsetY * beam.dy;
+        const across = offsetX * beam.dy - offsetY * beam.dx;
+        const onBeam = along > 0 && along < BEAM_REACH;
+        next[cell] = onBeam ? across : NaN;
+        if (onBeam && before[cell] === before[cell] && before[cell] * across < 0 && Math.abs(before[cell]) < MAX_JUMP) {
+          passes[cell].push({ time, lasts: passLasts(Math.abs(across - before[cell]) / dt) });
+        }
+      }
+    }
+    previous.set(key, next);
+  }
+  for (const key of [...previous.keys()]) if (!present.has(key)) previous.delete(key);
+}
+
+function worstWindow(passes) {
+  let violatingCells = 0;
+  for (const events of passes) {
+    const times = Float32Array.from(events, (event) => event.time);
+    const lasts = Float32Array.from(events, (event) => event.lasts);
+    if (!staysWithinPassLimit(times, lasts, events.length, 1, PASS_LIMIT)) violatingCells += 1;
+  }
+  return { violatingCells };
+}
+
+function measure(settings, { fps = 60, changesAt = null, seconds = MEASURE_SECONDS } = {}) {
+  let current = settings;
+  let look = resolveLook(current);
+  const scene = createScene(PALETTES, look);
+  const dt = 1 / fps;
+  for (let index = 0; index < SETTLE_SECONDS * fps; index += 1) stepScene(scene, look, dt);
+  const passes = Array.from({ length: COLUMNS * ROWS }, () => []);
+  const previous = new Map();
+  let slowest = 1;
+  for (let index = 0; index < seconds * fps; index += 1) {
+    const change = changesAt ? changesAt(index * dt) : null;
+    if (change) {
+      current = change;
+      look = resolveLook(current);
+    }
+    stepScene(scene, look, dt);
+    slowest = Math.min(slowest, scene.limiter.timeScale);
+    recordPasses(scene, previous, passes, index * dt, dt);
+  }
+  return { ...worstWindow(passes), slowest };
+}
+
+function assertCalm(report, label) {
+  assert.equal(report.violatingCells, 0, `${label}: ${report.violatingCells} spots saw more than ${PASS_LIMIT} separate beam passes in one second`);
+  return `slowest time scale ${report.slowest.toFixed(2)}`;
+}
+
+const partyMaximum = { ...settingsFromPreset('party'), speed: LIMITS.speed.max, brightness: LIMITS.brightness.max, beams: LIMITS.beams.max };
+
+for (const motion of MOTIONS) {
+  check(`beam passes, ${motion} at party maximums`, () => assertCalm(measure({ ...partyMaximum, motion }), motion));
+}
+
+for (const preset of PRESETS) {
+  for (const motion of ['wave', 'fan']) {
+    check(`beam passes, ${preset.id} preset with ${motion}`, () => assertCalm(measure({ ...settingsFromPreset(preset.id), motion, speed: LIMITS.speed.max, beams: 12 }), `${preset.id}/${motion}`));
+  }
+}
+
+for (const fps of [10, 30, 144, 240]) {
+  check(`beam passes, wave at party maximums at ${fps} fps`, () => assertCalm(measure({ ...partyMaximum, motion: 'wave' }, { fps, seconds: 25 }), `${fps} fps`));
+}
+
+check('moving the Beams slider keeps every existing beam where it is', () => {
+  const look = resolveLook({ ...settingsFromPreset('party'), beams: 12 });
+  const scene = createScene(PALETTES, look);
+  for (let index = 0; index < 600; index += 1) stepScene(scene, look, 1 / 60);
+  const before = buildFrame(scene).beams.filter((beam) => beam.slot < 3).map(({ slot, x, y, dx, dy }) => ({ slot, x, y, dx, dy }));
+  const fewer = resolveLook({ ...settingsFromPreset('party'), beams: 3 });
+  const frozen = { ...scene, time: scene.time };
+  const probe = createScene(PALETTES, fewer);
+  probe.time = frozen.time;
+  probe.hue = scene.hue;
+  const after = buildFrame(probe).beams.filter((beam) => beam.slot < 3).map(({ slot, x, y, dx, dy }) => ({ slot, x, y, dx, dy }));
+  assert.deepEqual(after, before);
+});
+
+const drags = {
+  'beams 12 to 3 once': { settings: { ...settingsFromPreset('party'), beams: 12 }, changesAt: (time) => (Math.abs(time - 5) < 1e-6 ? { ...settingsFromPreset('party'), beams: 3 } : null) },
+  'beams 16 to 1 and back every 1.5 s': { settings: { ...settingsFromPreset('party'), beams: 16 }, changesAt: (time) => (Math.abs((time / 1.5) - Math.round(time / 1.5)) < 1e-3 ? { ...settingsFromPreset('party'), beams: Math.round(time / 1.5) % 2 ? 1 : 16 } : null) },
+  'party and calm clicked every 100 ms': { settings: settingsFromPreset('party'), changesAt: (time) => (Math.abs((time / 0.1) - Math.round(time / 0.1)) < 1e-3 ? settingsFromPreset(Math.round(time / 0.1) % 2 ? 'calm' : 'party') : null) },
+};
+for (const [name, { settings, changesAt }] of Object.entries(drags)) {
+  for (const motion of ['fan', 'wave']) {
+    check(`beam passes while ${name}, ${motion}`, () => assertCalm(measure({ ...settings, motion }, { changesAt: changesAt && ((time) => { const next = changesAt(time); return next ? { ...next, motion } : null; }), seconds: 25 }), `${name}/${motion}`));
+  }
+}
+
+console.log(results.join('\n'));
+console.log(`\n${results.length - failures} passed, ${failures} failed`);
+process.exit(failures === 0 ? 0 : 1);

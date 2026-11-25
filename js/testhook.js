@@ -3,6 +3,12 @@ import { relativeLuminance } from './engine.js';
 const SAMPLE_WIDTH = 64;
 const SAMPLE_HEIGHT = 36;
 const WARMUP_SECONDS = 10;
+const CELL_COLUMNS = 128;
+const CELL_ROWS = 72;
+const WINDOW_WIDTH_SHARE = 341 / 1280;
+const WINDOW_HEIGHT_SHARE = 256 / 720;
+const WCAG_STEP = 0.1;
+const STRICT_CELL_STEP = 0.05;
 
 function meanLuminance(sampleContext, source) {
   sampleContext.drawImage(source, 0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
@@ -14,7 +20,7 @@ function meanLuminance(sampleContext, source) {
   return total / (data.length / 4);
 }
 
-export function installTestHook({ stage, advance, applySettings, setPaused, resetScene, recordCanvas, getAudioHub, getScene }) {
+export function installTestHook({ stage, advance, applySettings, setPaused, setLowPower, resetScene, recordCanvas, getAudioHub, getScene }) {
   const sample = document.createElement('canvas');
   sample.width = SAMPLE_WIDTH;
   sample.height = SAMPLE_HEIGHT;
@@ -28,14 +34,43 @@ export function installTestHook({ stage, advance, applySettings, setPaused, rese
       const frames = Math.round(WARMUP_SECONDS * 30);
       for (let index = 0; index < frames; index += 1) advance(1 / 30);
     },
-    run(seconds, framesPerSecond, featuresAt) {
+    run(seconds, framesPerSecond, featuresAt, changesAt) {
       const series = [];
       const total = Math.round(seconds * framesPerSecond);
       for (let index = 0; index < total; index += 1) {
+        const change = changesAt ? changesAt(index / framesPerSecond) : null;
+        if (change) applySettings(change);
         advance(1 / framesPerSecond, featuresAt ? featuresAt(index / framesPerSecond) : undefined);
         series.push(meanLuminance(sampleContext, stage));
       }
       return series;
+    },
+    setLowPower,
+    async cellRun(seconds, framesPerSecond, featuresAt, changesAt, steps = [WCAG_STEP, STRICT_CELL_STEP]) {
+      const { analyseCells } = await import('../tests/cellflash.mjs');
+      const cells = document.createElement('canvas');
+      cells.width = CELL_COLUMNS;
+      cells.height = CELL_ROWS;
+      const cellContext = cells.getContext('2d', { willReadFrequently: true });
+      cellContext.imageSmoothingQuality = 'high';
+      const frames = [];
+      const total = Math.round(seconds * framesPerSecond);
+      for (let index = 0; index < total; index += 1) {
+        const change = changesAt ? changesAt(index / framesPerSecond) : null;
+        if (change) applySettings(change);
+        advance(1 / framesPerSecond, featuresAt ? featuresAt(index / framesPerSecond) : undefined);
+        cellContext.drawImage(stage, 0, 0, CELL_COLUMNS, CELL_ROWS);
+        const { data } = cellContext.getImageData(0, 0, CELL_COLUMNS, CELL_ROWS);
+        const light = new Float32Array(CELL_COLUMNS * CELL_ROWS);
+        for (let cell = 0; cell < light.length; cell += 1) light[cell] = relativeLuminance(data[cell * 4], data[cell * 4 + 1], data[cell * 4 + 2]);
+        frames.push(light);
+      }
+      const windowColumns = Math.round(CELL_COLUMNS * WINDOW_WIDTH_SHARE);
+      const windowRows = Math.round(CELL_ROWS * WINDOW_HEIGHT_SHARE);
+      let peak = 0;
+      for (const light of frames) for (const value of light) if (value > peak) peak = value;
+      const reports = steps.map((step) => ({ step, ...analyseCells(frames, framesPerSecond, CELL_COLUMNS, CELL_ROWS, windowColumns, windowRows, step) }));
+      return { peak, reports };
     },
     sampleRecording() {
       const canvas = recordCanvas();

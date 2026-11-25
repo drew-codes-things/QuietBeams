@@ -173,7 +173,8 @@ await check('a resize repaints at the steady brightness, not dimmer', async () =
 });
 
 const copyOfApp = makeScratchDirectory('quiet-beams-sw-');
-for (const entry of readFileSync(join(root, 'deploy/files.txt'), 'utf8').split('\n').filter(Boolean)) {
+const TEST_ONLY_FILES = ['js/testhook.js'];
+for (const entry of [...readFileSync(join(root, 'deploy/files.txt'), 'utf8').split('\n').filter(Boolean), ...TEST_ONLY_FILES]) {
   mkdirSync(dirname(join(copyOfApp, entry)), { recursive: true });
   cpSync(join(root, entry), join(copyOfApp, entry));
 }

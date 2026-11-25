@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { LIMITS, MOTIONS, STYLES } from '../js/engine.js';
+import { PRESETS } from '../js/presets.js';
+import { settingsFromPreset } from '../js/settings.js';
+import { DESKTOP, launchChrome, withTimeout, CHECK_TIMEOUT_MS } from './chrome.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const WEB_PORT = 8771;
+const DEBUG_PORT = 9341;
+const WIDE = { width: 2560, height: 1440, deviceScaleFactor: 1, mobile: false };
+const SECONDS = 14;
+const FLASH_LIMIT = 3;
+const STRICT_STEP = 0.05;
+
+const KICKS_AND_NOISE = `(t) => ({
+  bass: Math.floor(t * 4) % 2,
+  level: 0.9,
+  treble: Math.abs(Math.sin(t * 37)),
+  spectrum: Float32Array.from({ length: 128 }, (_, index) => Math.abs(Math.sin(t * 31 + index * 1.7))),
+})`;
+
+const everyHundredMilliseconds = (alternatives) => `(t) => {
+  const tick = Math.round(t * 10);
+  return Math.abs(t * 10 - tick) < 1e-6 ? ${JSON.stringify(alternatives)}[tick % ${alternatives.length}] : null;
+}`;
+
+const partyMaximum = { ...settingsFromPreset('party'), speed: LIMITS.speed.max, brightness: LIMITS.brightness.max, beams: LIMITS.beams.max };
+const scenarios = [];
+const add = (name, settings, options = {}) => scenarios.push({ name, settings, fps: 60, seconds: SECONDS, ...options });
+
+for (const motion of MOTIONS) add(`${motion} at party maximums`, { ...partyMaximum, motion });
+for (const preset of PRESETS) add(`${preset.id} preset with wave at maximum speed`, { ...settingsFromPreset(preset.id), motion: 'wave', speed: LIMITS.speed.max });
+for (const fps of [10, 240]) add(`wave at party maximums, ${fps} fps`, { ...partyMaximum, motion: 'wave' }, { fps });
+for (const preset of PRESETS) for (const style of STYLES) add(`${preset.id} preset, ${style}, kicks and noise`, { ...settingsFromPreset(preset.id), style }, { features: KICKS_AND_NOISE });
+add('ring bars mirrored, 16 bars, smoothing 0', { ...partyMaximum, style: 'rings', ringShape: 'wide', ringBars: 16, ringSmoothing: 0 }, { features: KICKS_AND_NOISE });
+add('ring bars mirrored, 16 bars, smoothing 0, 2560x1440', { ...partyMaximum, style: 'rings', ringShape: 'wide', ringBars: 16, ringSmoothing: 0 }, { features: KICKS_AND_NOISE, viewport: WIDE, seconds: 8 });
+add('beams slider 12 to 3 once', { ...settingsFromPreset('party'), beams: 12, motion: 'fan' }, { changes: `(t) => (Math.abs(t - 5) < 1e-6 ? ${JSON.stringify({ ...settingsFromPreset('party'), beams: 3, motion: 'fan' })} : null)` });
+add('beams slider 16 to 1 and back', { ...settingsFromPreset('party'), beams: 16, motion: 'fan' }, {
+  changes: `(t) => (Math.abs(t / 1.5 - Math.round(t / 1.5)) < 1e-3 ? ({ ...${JSON.stringify(settingsFromPreset('party'))}, motion: 'fan', beams: Math.round(t / 1.5) % 2 ? 1 : 16 }) : null)`,
+});
+add('party and calm clicked every 100 ms', settingsFromPreset('party'), { changes: everyHundredMilliseconds([settingsFromPreset('calm'), settingsFromPreset('party')]) });
+
+const results = [];
+let failures = 0;
+async function check(name, run) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+  try {
+    const detail = await withTimeout(Promise.resolve().then(run), CHECK_TIMEOUT_MS, name);
+    results.push(`ok   ${name}  ${detail}`);
+  } catch (error) {
+    failures += 1;
+    results.push(`FAIL ${name}\n     ${error.message}`);
+  }
+  console.log(results[results.length - 1]);
+}
+
+const browser = await launchChrome(root, WEB_PORT, DEBUG_PORT);
+const { evaluate, open } = browser;
+
+async function measure({ settings, fps, seconds, features, changes, viewport = DESKTOP }) {
+  await evaluate('localStorage.clear()').catch(() => {});
+  await open(viewport);
+  await evaluate('quietBeamsTest.setLowPower(false)');
+  await evaluate(`quietBeamsTest.prepare(${JSON.stringify(settings)})`);
+  return evaluate(`quietBeamsTest.cellRun(${seconds}, ${fps}, ${features || 'null'}, ${changes || 'null'}, [0.1, ${STRICT_STEP}])`);
+}
+
+for (const scenario of scenarios) {
+  await check(scenario.name, async () => {
+    const { reports, peak } = await measure(scenario);
+    const [wcag, strict] = reports;
+    const summary = `worst spot ${wcag.worstCell}/s (strict ${strict.worstCell}/s), share above ${FLASH_LIMIT}: ${(wcag.worstShareOverLimit * 100).toFixed(2)} percent (strict ${(strict.worstShareOverLimit * 100).toFixed(2)}), peak ${peak.toFixed(2)}`;
+    assert.ok(wcag.worstCell <= FLASH_LIMIT, `a spot flashed ${wcag.worstCell} times in one second: ${summary}`);
+    assert.equal(wcag.worstShareOverLimit, 0, summary);
+    assert.equal(strict.worstShareOverLimit, 0, `at the strict step: ${summary}`);
+    return summary;
+  });
+}
+
+console.log(`\n${results.length - failures} passed, ${failures} failed`);
+browser.close();
+process.exit(failures === 0 ? 0 : 1);

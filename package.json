@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check js/engine.js && node --check js/presets.js && node --check js/settings.js && node --check js/render.js && node --check js/audio.js && node --check js/ratelimit.js && node --check js/audiocontext.js && node --check js/audioinput.js && node --check js/analysis.js && node --check js/media.js && node --check js/styles.js && node --check js/renderer.js && node --check js/fields.js && node --check js/timers.js && node --check js/recorder.js && node --check js/recordui.js && node --check js/app.js && node --check js/testhook.js && node --check sw.js",
-    "test": "node tests/flash.test.mjs && node tests/robustness.test.mjs && node tests/features.test.mjs",
-    "test:browser": "node tests/browser.test.mjs && node tests/safety.browser.test.mjs && node tests/features.browser.test.mjs && node tests/phones.browser.test.mjs",
+    "check": "node --check js/engine.js && node --check js/crossings.js && node --check js/presets.js && node --check js/settings.js && node --check js/render.js && node --check js/audio.js && node --check js/ratelimit.js && node --check js/audiocontext.js && node --check js/audioinput.js && node --check js/analysis.js && node --check js/media.js && node --check js/styles.js && node --check js/renderer.js && node --check js/fields.js && node --check js/timers.js && node --check js/recorder.js && node --check js/recordui.js && node --check js/app.js && node --check js/testhook.js && node --check sw.js",
+    "test": "node tests/flash.test.mjs && node tests/robustness.test.mjs && node tests/features.test.mjs && node tests/crossings.test.mjs",
+    "test:browser": "node tests/browser.test.mjs && node tests/safety.browser.test.mjs && node tests/features.browser.test.mjs && node tests/phones.browser.test.mjs && node tests/cells.browser.test.mjs",
     "serve": "python3 -m http.server 8080"
   }
 }

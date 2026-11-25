@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { STYLES } from '../js/engine.js';
+import { LIMITS, STYLES } from '../js/engine.js';
 import { PRESETS } from '../js/presets.js';
 import { settingsFromPreset } from '../js/settings.js';
 import { MAX_FLASHES_PER_SECOND, WCAG_LUMINANCE_STEP, worstFlashesPerSecond } from './flashcounter.mjs';
@@ -18,8 +18,8 @@ const SAMPLE_FPS = 30;
 const RUN_SECONDS = 12;
 const STRICT_STEP = 0.005;
 const STRICT_MAX_FLASHES = 2;
-const CAP_TOLERANCE = 2;
-const CAP_ABSOLUTE_SLACK = 0.005;
+const LINEAR_LIGHT_EXPONENT = 2.2;
+const CAP_TOLERANCE = (1 + LIMITS.reactionBrightness.max) ** LINEAR_LIGHT_EXPONENT * (1 + LIMITS.reactionSpread.max);
 const RECORD_MILLISECONDS = 3200;
 const SAMPLE_INTERVAL_MS = 33;
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
@@ -80,7 +80,7 @@ for (const style of STYLES) {
         const strict = worstFlashesPerSecond(series, SAMPLE_FPS, STRICT_STEP);
         assert.ok(wcag <= MAX_FLASHES_PER_SECOND, `${signal}: ${wcag} flashes per second at the WCAG step`);
         assert.ok(strict <= STRICT_MAX_FLASHES, `${signal}: ${strict} flashes per second at step ${STRICT_STEP}`);
-        assert.ok(Math.max(...series) <= quietPeak * CAP_TOLERANCE + CAP_ABSOLUTE_SLACK, `${signal}: peak ${Math.max(...series).toFixed(4)} above ${(quietPeak * CAP_TOLERANCE).toFixed(4)}`);
+        assert.ok(Math.max(...series) <= quietPeak * CAP_TOLERANCE, `${signal}: peak ${Math.max(...series).toFixed(4)} above ${(quietPeak * CAP_TOLERANCE).toFixed(4)}`);
         detail += `${signal} ${strict}/s peak ${Math.max(...series).toFixed(3)} (quiet ${quietPeak.toFixed(3)}); `;
       }
       return detail;
@@ -127,6 +127,20 @@ await check('custom presets can be saved, survive a reload and be deleted', asyn
   assert.equal(await evaluate("document.querySelector('#custom-presets [data-custom]').textContent"), 'Evening');
   await evaluate("document.querySelector('#custom-presets [aria-label^=Delete]').click(); true");
   assert.equal(await evaluate("document.querySelectorAll('#custom-presets [data-custom]').length"), 0);
+});
+
+await check('Space keeps its native job on checkboxes and summaries and still toggles play elsewhere', async () => {
+  await open(DESKTOP);
+  await evaluate("document.getElementById('adjust-toggle').click(); document.querySelectorAll('details.group, .group').forEach((node) => { if (node.tagName === 'DETAILS') node.open = true; }); true");
+  const pressSpace = () => evaluate("(() => { const event = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }); document.activeElement.dispatchEvent(event); return event.defaultPrevented; })()");
+  await evaluate("document.querySelector('.group summary').focus(); true");
+  assert.equal(await evaluate('document.activeElement.tagName'), 'SUMMARY');
+  assert.equal(await pressSpace(), false, 'Space was swallowed on a summary');
+  await evaluate("document.getElementById('sound').focus(); true");
+  assert.equal(await evaluate('document.activeElement.type'), 'checkbox');
+  assert.equal(await pressSpace(), false, 'Space was swallowed on a checkbox');
+  await evaluate('document.activeElement.blur(); true');
+  assert.equal(await evaluate("(() => { const event = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }); document.body.dispatchEvent(event); return event.defaultPrevented; })()"), true, 'Space no longer toggles play');
 });
 
 await check('every control group exists and every new input has an accessible name', async () => {

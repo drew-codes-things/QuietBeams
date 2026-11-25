@@ -8,7 +8,7 @@ import { LIMITS } from '../js/engine.js';
 import { PRESETS } from '../js/presets.js';
 import { settingsFromPreset } from '../js/settings.js';
 import { WCAG_LUMINANCE_STEP, MAX_FLASHES_PER_SECOND, worstFlashesPerSecond, largestStep } from './flashcounter.mjs';
-import { withTimeout, CHECK_TIMEOUT_MS, makeScratchDirectory } from './chrome.mjs';
+import { withTimeout, CHECK_TIMEOUT_MS, makeScratchDirectory, killProcessGroup } from './chrome.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const shotsDirectory = join(root, 'shots');
@@ -17,7 +17,7 @@ const DEBUG_PORT = 9333;
 const SAMPLE_FPS = 30;
 const RUN_SECONDS = 20;
 const STRICT_STEP = 0.005;
-const STRICT_MAX_FLASHES = MAX_FLASHES_PER_SECOND;
+const STRICT_MAX_FLASHES = 2;
 const DESKTOP = { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false };
 const PRESET_KEY_SETTLE_MS = 300;
 const HELD_KEY_PRESSES = 30;
@@ -28,7 +28,7 @@ const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
 
 const children = [];
 const spawnQuiet = (command, args) => {
-  const child = spawn(command, args, { stdio: 'ignore' });
+  const child = spawn(command, args, { stdio: 'ignore', detached: true });
   children.push(child);
   return child;
 };
@@ -81,6 +81,7 @@ async function connect() {
 const results = [];
 let failures = 0;
 async function check(name, run) {
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
   try {
     const detail = await withTimeout(Promise.resolve().then(run), CHECK_TIMEOUT_MS, name);
     results.push(`ok   ${name}${detail ? `  ${detail}` : ''}`);
@@ -345,6 +346,6 @@ main()
     console.error(error);
   })
   .finally(() => {
-    children.forEach((child) => child.kill());
+    children.forEach((child) => killProcessGroup(child, 'SIGKILL'));
     process.exit(failures === 0 ? 0 : 1);
   });

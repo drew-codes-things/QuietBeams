@@ -157,7 +157,6 @@ await check('the first tap unlocks audio and returning to the tab resumes it', a
   await openPhone(390, 844);
   await evaluate("globalThis.unlocks = 0; const original = AudioContext.prototype.resume; AudioContext.prototype.resume = function () { unlocks += 1; return original.call(this); }; true");
   await tap('#play-pause');
-  assert.ok((await evaluate('unlocks')) >= 0);
   assert.notEqual(await evaluate("quietBeamsTest.audioHub() === null"), true, 'no audio hub after the first tap');
   const state = await evaluate('quietBeamsTest.audioHub().context.state');
   assert.ok(['running', 'suspended'].includes(state), state);
@@ -165,6 +164,7 @@ await check('the first tap unlocks audio and returning to the tab resumes it', a
   await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
   await sleep(300);
   assert.equal(await evaluate('quietBeamsTest.audioHub().context.state'), 'running');
+  assert.ok((await evaluate('unlocks')) >= 1, 'returning to the tab did not ask the audio context to resume');
 });
 
 await check('the home screen files are present and the manifest names the app and start page', async () => {
