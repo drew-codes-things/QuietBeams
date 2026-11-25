@@ -15,13 +15,13 @@ What the app does about it:
 
 | Rule | How it is applied |
 |---|---|
-| At most 3 flashes per second | There is no strobe at all. The only rhythmic change is a soft brightness swell, capped at 1.5 cycles per second (`LIMITS.pulseHz`) after the speed slider is applied, so even the Party preset at maximum speed stays at or under half the allowed rate. |
+| At most 3 flashes per second | There is no strobe at all. The only rhythmic change is a soft brightness swell, capped at 1.2 cycles per second (`LIMITS.pulseHz`) after the speed slider is applied, so even the Party preset at maximum speed stays at or under half the allowed rate. |
 | Small luminance swings | Swell depth is capped at 30 percent of a beam's own brightness (`LIMITS.pulseDepth`). Beams are thin lines on a dark ground, so whole-screen luminance moves far less than the 10 percent flash step. |
 | No saturated red | No palette contains saturated red. Warm palettes use amber and soft coral. |
 | No sudden changes | Every setting, including preset, palette, motion style and beam count, is eased over about 1.2 seconds. Changing preset blends rather than cuts. Changing motion style crossfades each beam's brightness instead of turning it, so no beam swings in one frame. A long frame (tab switch, lag) is clipped to 0.1 s for both the scene and the light trail, and the trail is normalised for frame time, so brightness is the same at 30, 60, 144 and 240 frames per second and a stall or a returning tab adds no extra light. |
 | Slow colour change | Colour cycling is capped at 0.02 cycles per second after the speed slider is applied, and changing the beam count does not move beams along the palette. |
 | Held keys and rapid input | A held key acts once (only the arrow keys repeat). Hiding or showing the controls, Pause, fullscreen, sound and preset keys are rate limited, and resizing the window repaints at the steady brightness after a short pause, so no input can make the screen or the panel flash more than 3 times a second. |
-| Slider ranges | Speed 0.1 to 1.5, brightness 0.1 to 0.8 (never full white), beams 1 to 16. Values from storage are type checked and clamped to the same ranges. |
+| Slider ranges | Speed 0.1 to 1.2, brightness 0.1 to 0.8 (never full white), beams 1 to 16. Values from storage are type checked and clamped to the same ranges. |
 | Stripe patterns | Beams are soft and few. The highest beam count is 16 and they are blurred, not hard-edged parallel stripes. |
 
 How this is checked: `npm test` simulates every preset at the slider extremes (and all motion and palette combinations for Party) and counts flashes per second at the WCAG 10 percent step and at a much stricter step. `npm run test:browser` does the same on real canvas pixels in headless Chrome, and also counts synchronous flashes over a 426 by 320 window at 1280 by 720 while the window is resized at 5 Hz, Space and Enter are held, the main thread stalls for 120 ms and a tab returns. See README for how to run them. These checks do not replace clinical testing with a tool such as PEAT or the Harding test. Anyone with photosensitive epilepsy should talk to their clinician before use, and everyone should stop if they feel unwell.
@@ -84,10 +84,35 @@ What hurts, and so is avoided here: chaotic multi-direction motion, sudden event
 | Calm | Speed 0.2, brightness 0.3, ocean blues, 4 beams, sweep, no swell | Slow, dim, cool light for winding down. Low arousal is the goal. This is a design choice following the same low, slow, cool principles as the Autistic preset, and no sleep claim is made. |
 | Focus | Speed 0.3, brightness 0.35, warm glow, 3 beams, wave, no swell, soft brown-style noise if sound is on | Low novelty, steady and warm so it fades into the background while working. The noise option follows the moderate arousal model above (weak evidence). |
 | Seeking | Speed 0.9, brightness 0.65, aurora colours, 10 beams, orbit, 0.4 Hz swell at 15 percent | For people who are under-responsive or sensory seeking and find calm presets dull. Richer and livelier, still smooth and well inside the flash limit. |
-| Party | Speed 1.2, brightness 0.75, vivid colours, 12 beams, fan, 1.5 Hz swell at 30 percent | Social, energetic look. It sits at the top of what the app allows, which is still at most half of the 3 per second limit, and it has no strobe. |
+| Party | Speed 1.2, brightness 0.75, vivid colours, 12 beams, fan, 1.2 Hz swell at 30 percent | Social, energetic look. It sits at the top of what the app allows, which is still at most half of the 3 per second limit, and it has no strobe. |
 
 ## 5. Design notes
 
 - The user is in control: every preset can be tuned, nothing starts with sound, and the first start respects the system reduced motion setting by starting paused on Calm.
 - Settings are stored only in the browser's localStorage and nothing is sent anywhere.
 - The idea (a calm, large, beams-of-light screen) is common. This app's look, text and code are original.
+
+## 6. Audio reactive light, picture styles and the extra controls
+
+The evidence for specific light settings in autism and ADHD is thin, and most colour and lighting advice comes from design guides, not controlled studies. What is consistent is control, choice and predictability, so every extra control here is opt in and eased. Nothing below claims a treatment effect.
+
+What the research and practice guidance say:
+
+- A 2025 survey of autistic adults about calming spaces found that an individual approach matters and that being able to customise the surroundings, with music, nature and solitude, was valued, while projected wall visuals were not rated especially helpful. This is why the app opens on gentle presets, keeps reaction low and lets people change or turn off each effect. ([University of South Australia summary of the study](https://unisa.edu.au/media-centre/Releases/2025/one-size-fits-all-approach-does-not-work-for-autistic-adults), [Autism in Adulthood paper record](https://pmc.ncbi.nlm.nih.gov/articles/PMC10726197))
+- Giving autistic children control over sensory changes may create better conditions for learning, and an unpredictable world may raise cognitive load and a feeling of sensory overload. This is the reason for Predictable mode (no random drift, no colour cycling, no swell, no particles) and Freeze colours. ([Poulsen et al. 2024, UCL Discovery](https://discovery.ucl.ac.uk/10205392/1/Poulsen%20et%20al%202024.pdf))
+- Practice guidance for autistic people's housing suggests diffused light and plain neutral surfaces, and design guides suggest calm blues and greens and avoiding stimulating colours. This is non-peer-reviewed and a single calming palette will not suit everyone, so Warmth, Background dimness (down to pure black) and Beam thickness are sliders and the default presets for Calm and Autistic are muted. ([Local Government Association, sight and sensory needs](https://www.local.gov.uk/our-support/partners-care-and-health/autistic-and-learning-disabilities/autistic/housing/sight))
+- Decreased sound tolerance is very common in autism and varies by person and by kind of sound. Researchers do not agree on a single safe volume, so the app does not pick one. It starts quiet, never starts sound by itself, and has a Sound volume limit that caps everything the page plays. ([A review of decreased sound tolerance in autism, 2021](https://eld.bl.uk/catalog/100160013203_0x000001))
+- Time blindness is a term used for the difficulty of sensing time passing in ADHD, and visible timers and cycles of work and break are widely recommended. There are no good trials of the Pomodoro method in ADHD, and the usual 25 and 5 minute split is often shortened by people who use it. The Focus timer offers 25 minutes of work and 5 minutes of break with a shown countdown and a soft chime, no alarm and no flashing. ([Understood on time blindness](https://www.understood.org/en/articles/adhd-time-blindness), [Psych Central, adapting the Pomodoro technique for ADHD](https://psychcentral.com/blog/how-big-is-your-tomato-how-i-adapt-the-pomodoro-technique-for-my-adhd-brain/))
+
+How audio reactivity stays inside the flash limits:
+
+| Rule | How it is applied |
+|---|---|
+| Smoothed, never a beat flash | Bass, loudness and treble are followed with a 0.35 s attack and a 1 s release, and no value may move faster than 0.8 per second. A 2 Hz kick is attenuated to a gentle swell. |
+| Hard caps | The reaction can lift brightness by at most 20 percent (12 percent from bass, 8 percent from loudness), speed by at most 30 percent and beam spread by at most 40 percent. Brightness is then clamped to the same 0.8 limit as the slider, and speed to 1.2. |
+| Strength is yours | Reaction strength is a slider from 0 to 1. Calm 0.2, Autistic 0.15, Focus 0.2, ADHD 0.5, Seeking and Party 0.6. Under the system reduced motion setting it is capped at 0.2 and particles are off. |
+| Pictures are capped | A background or centre picture is drawn with an opacity that keeps its average luminance at or under 35 percent of the brightness setting, so a white photo cannot flash or glare. |
+| Style changes are eased | Switching between Lasers, Ambient wallpaper and Ring bars crossfades over about 1.2 seconds. |
+| Tested | `npm test` feeds a 120 BPM kick and 8 Hz white noise bursts into every style and preset, at full reaction, and counts flashes per second and the brightness caps. `npm run test:browser` repeats this on real canvas pixels and on the frames of a recorded clip. |
+
+Nothing you play or say leaves the page. Sound from the microphone, a shared tab or a file is only analysed in the page to move the light. A clip is only recorded when you press Record, and it stays on your device.
