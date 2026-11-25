@@ -155,6 +155,7 @@ await check('the focus timer chime stays silent while Sound is unticked and play
       quietBeamsTest.audioHub();
       const box = document.getElementById('sound');
       if (box.checked !== ${soundOn}) box.click();
+      globalThis.notes.length = 0;
       document.getElementById('focus-toggle').click();
       return true;
     })()`);
