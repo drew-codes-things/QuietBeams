@@ -23,6 +23,7 @@ const CAP_TOLERANCE = (1 + LIMITS.reactionBrightness.max) ** LINEAR_LIGHT_EXPONE
 const RECORD_MILLISECONDS = 3200;
 const SAMPLE_INTERVAL_MS = 33;
 const CHIME_WAIT_MS = 1500;
+const CHIME_FREQUENCIES = [523.25, 659.25];
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
 
 const results = [];
@@ -144,13 +145,13 @@ await check('Space keeps its native job on checkboxes and summaries and still to
   assert.equal(await evaluate("(() => { const event = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }); document.body.dispatchEvent(event); return event.defaultPrevented; })()"), true, 'Space no longer toggles play');
 });
 
-await check('the focus timer chime stays silent while Sound is unticked and plays when it is ticked', async () => {
-  const oscillatorsAfter = async (soundOn) => {
+await check('the focus timer chime stays silent while Sound is unticked and plays its two notes when it is ticked', async () => {
+  const notesAfter = async (soundOn) => {
     await open(DESKTOP);
     await evaluate(`(() => {
-      globalThis.oscillators = 0;
-      const create = AudioContext.prototype.createOscillator;
-      AudioContext.prototype.createOscillator = function (...args) { globalThis.oscillators += 1; return create.apply(this, args); };
+      globalThis.notes = [];
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (...args) { globalThis.notes.push(this.frequency.value); return start.apply(this, args); };
       quietBeamsTest.audioHub();
       const box = document.getElementById('sound');
       if (box.checked !== ${soundOn}) box.click();
@@ -158,10 +159,10 @@ await check('the focus timer chime stays silent while Sound is unticked and play
       return true;
     })()`);
     await sleep(CHIME_WAIT_MS);
-    return evaluate('globalThis.oscillators');
+    return evaluate('globalThis.notes');
   };
-  assert.equal(await oscillatorsAfter(false), 0, 'the chime played with Sound unticked');
-  assert.ok(await oscillatorsAfter(true) > 0, 'the chime never played with Sound ticked');
+  assert.deepEqual(await notesAfter(false), [], 'the chime played with Sound unticked');
+  assert.deepEqual(await notesAfter(true), CHIME_FREQUENCIES);
 });
 
 await check('every control group exists and every new input has an accessible name', async () => {
