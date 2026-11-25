@@ -34,6 +34,7 @@ export const PRESETS = Object.freeze([
     speed: 0.2, brightness: 0.3, palette: 'ocean', beams: 4, motion: 'sweep',
     pulseHz: 0, pulseDepth: 0, softness: 1.6, hueRate: 0.004,
     background: [8, 12, 20], soundKind: 'pad',
+    reaction: 0.2, particles: false, warmth: 0.1, predictable: false,
   },
   {
     id: 'autistic',
@@ -42,6 +43,7 @@ export const PRESETS = Object.freeze([
     speed: 0.25, brightness: 0.28, palette: 'cool', beams: 3, motion: 'sweep',
     pulseHz: 0, pulseDepth: 0, softness: 1.8, hueRate: 0,
     background: [18, 24, 30], soundKind: 'pad',
+    reaction: 0.15, particles: false, warmth: 0.3, predictable: true,
   },
   {
     id: 'adhd',
@@ -50,6 +52,7 @@ export const PRESETS = Object.freeze([
     speed: 0.6, brightness: 0.5, palette: 'ember', beams: 6, motion: 'drift',
     pulseHz: 0.5, pulseDepth: 0.12, softness: 1.2, hueRate: 0.01,
     background: [10, 12, 16], soundKind: 'noise',
+    reaction: 0.5, particles: true, warmth: 0, predictable: false,
   },
   {
     id: 'focus',
@@ -58,6 +61,7 @@ export const PRESETS = Object.freeze([
     speed: 0.3, brightness: 0.35, palette: 'warm', beams: 3, motion: 'wave',
     pulseHz: 0, pulseDepth: 0, softness: 1.5, hueRate: 0,
     background: [14, 12, 10], soundKind: 'noise',
+    reaction: 0.2, particles: false, warmth: 0.3, predictable: false,
   },
   {
     id: 'seeking',
@@ -66,16 +70,30 @@ export const PRESETS = Object.freeze([
     speed: 0.9, brightness: 0.65, palette: 'aurora', beams: 10, motion: 'orbit',
     pulseHz: 0.4, pulseDepth: 0.15, softness: 1, hueRate: 0.015,
     background: [8, 8, 14], soundKind: 'pad',
+    reaction: 0.6, particles: true, warmth: 0, predictable: false,
   },
   {
     id: 'party',
     label: 'Party',
     summary: 'Bright, colourful and rhythmic, capped well under the flash limit.',
     speed: 1.2, brightness: 0.75, palette: 'vivid', beams: 12, motion: 'fan',
-    pulseHz: 1.5, pulseDepth: 0.3, softness: 0.9, hueRate: 0.02,
+    pulseHz: 1.2, pulseDepth: 0.3, softness: 0.9, hueRate: 0.02,
     background: [6, 4, 12], soundKind: 'pad',
+    reaction: 0.6, particles: true, warmth: 0, predictable: false,
   },
 ]);
+
+export const STYLE_LABELS = Object.freeze({
+  lasers: 'Lasers',
+  ambient: 'Ambient wallpaper',
+  rings: 'Ring bars',
+});
+
+export const RING_SHAPE_LABELS = Object.freeze({
+  circle: 'Circle ring',
+  wide: 'Mirrored full width',
+  line: 'Centre line',
+});
 
 export const DEFAULT_PRESET_ID = 'calm';
 export const REDUCED_MOTION_PRESET_ID = 'calm';

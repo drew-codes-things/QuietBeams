@@ -1,11 +1,28 @@
 export const LIMITS = Object.freeze({
-  speed: Object.freeze({ min: 0.1, max: 1.5, step: 0.05 }),
+  speed: Object.freeze({ min: 0.1, max: 1.2, step: 0.05 }),
   brightness: Object.freeze({ min: 0.1, max: 0.8, step: 0.05 }),
   beams: Object.freeze({ min: 1, max: 16, step: 1 }),
-  pulseHz: Object.freeze({ max: 1.5 }),
+  pulseHz: Object.freeze({ max: 1.2 }),
   pulseDepth: Object.freeze({ max: 0.3 }),
   hueRate: Object.freeze({ max: 0.02 }),
+  reaction: Object.freeze({ min: 0, max: 1, step: 0.05 }),
+  warmth: Object.freeze({ min: -1, max: 1, step: 0.1 }),
+  motionAmount: Object.freeze({ min: 0.2, max: 1, step: 0.1 }),
+  thickness: Object.freeze({ min: 0.5, max: 2, step: 0.1 }),
+  dimness: Object.freeze({ min: 0, max: 1, step: 0.1 }),
+  volume: Object.freeze({ min: 0.1, max: 1, step: 0.05 }),
+  ringBars: Object.freeze({ min: 16, max: 128, step: 8 }),
+  ringSmoothing: Object.freeze({ min: 0, max: 1, step: 0.1 }),
+  ringGlow: Object.freeze({ min: 0, max: 1, step: 0.1 }),
+  bgBlur: Object.freeze({ min: 0, max: 24, step: 1 }),
+  bgDim: Object.freeze({ min: 0, max: 0.9, step: 0.05 }),
+  reactionBrightness: Object.freeze({ max: 0.2 }),
+  reactionSpeed: Object.freeze({ max: 0.3 }),
+  reactionSpread: Object.freeze({ max: 0.4 }),
 });
+
+export const STYLES = Object.freeze(['lasers', 'ambient', 'rings']);
+export const SPECTRUM_POINTS = 128;
 
 export const MOTIONS = Object.freeze(['sweep', 'fan', 'orbit', 'drift', 'wave']);
 
@@ -16,6 +33,17 @@ const REFERENCE_ASPECT = 16 / 9;
 const GLOW_WIDTH_EQUIVALENT = 1.35;
 const BEAM_LENGTH = 1.3;
 const GOLDEN_FRACTION = 0.381966;
+const REACTION_ATTACK_SECONDS = 0.35;
+const REACTION_RELEASE_SECONDS = 1;
+const REACTION_MAX_SLEW_PER_SECOND = 0.8;
+const BASS_SHARE = 0.12;
+const LEVEL_SHARE = 0.08;
+const WARM_GREEN_CUT = 0.1;
+const WARM_BLUE_CUT = 0.3;
+const EXTRA_LOOK = Object.freeze({
+  reaction: 0, warmth: 0, motionAmount: 1, thickness: 1, dimness: 0, style: 'lasers', fade: 1,
+  ringGlow: 0.5, ringSmoothing: 0.6, bgDim: 0.5, particles: false,
+});
 
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 export const clampStep = (elapsedSeconds) => (Number.isFinite(elapsedSeconds) ? clamp(elapsedSeconds, 0, MAX_STEP_SECONDS) : 0);
@@ -74,8 +102,22 @@ const GEOMETRY = {
 export function createScene(palettes, look) {
   const motionWeights = Object.fromEntries(MOTIONS.map((id) => [id, id === look.motion ? 1 : 0]));
   const paletteWeights = Object.fromEntries(Object.keys(palettes).map((id) => [id, id === look.palette ? 1 : 0]));
+  const full = { ...EXTRA_LOOK, ...look };
   return {
     palettes,
+    reactionStrength: full.reaction,
+    warmth: full.warmth,
+    motionAmount: full.motionAmount,
+    thickness: full.thickness,
+    dimness: full.dimness,
+    fade: full.fade,
+    ringGlow: full.ringGlow,
+    ringSmoothing: full.ringSmoothing,
+    bgDim: full.bgDim,
+    particleLevel: full.particles ? 1 : 0,
+    styleWeights: Object.fromEntries(STYLES.map((id) => [id, id === full.style ? 1 : 0])),
+    reaction: { bass: 0, level: 0, treble: 0 },
+    spectrum: new Float32Array(SPECTRUM_POINTS),
     time: 0,
     hue: 0,
     pulsePhase: 0,
@@ -96,9 +138,52 @@ function approach(scene, key, target, amount) {
   scene[key] = lerp(scene[key], target, amount);
 }
 
-export function stepScene(scene, look, elapsedSeconds) {
+const unitOrZero = (value) => (Number.isFinite(value) ? clamp(value, 0, 1) : 0);
+
+function followFeature(current, target, dt) {
+  const seconds = target > current ? REACTION_ATTACK_SECONDS : REACTION_RELEASE_SECONDS;
+  const next = current + (target - current) * (1 - Math.exp(-dt / seconds));
+  const limit = REACTION_MAX_SLEW_PER_SECOND * dt;
+  return clamp(next, current - limit, current + limit);
+}
+
+function followFeatures(scene, features, dt) {
+  for (const band of ['bass', 'level', 'treble']) {
+    scene.reaction[band] = followFeature(scene.reaction[band], unitOrZero(features[band]), dt);
+  }
+  const incoming = features.spectrum || [];
+  for (let index = 0; index < scene.spectrum.length; index += 1) {
+    scene.spectrum[index] = followFeature(scene.spectrum[index], unitOrZero(incoming[index]), dt);
+  }
+}
+
+export function reactionBoosts(scene) {
+  const strength = clamp(scene.reactionStrength, 0, 1);
+  const { bass, level } = scene.reaction;
+  return {
+    brightness: 1 + strength * clamp(BASS_SHARE * bass + LEVEL_SHARE * level, 0, LIMITS.reactionBrightness.max),
+    speed: 1 + strength * clamp(LIMITS.reactionSpeed.max * level, 0, LIMITS.reactionSpeed.max),
+    spread: 1 + strength * clamp(LIMITS.reactionSpread.max * bass, 0, LIMITS.reactionSpread.max),
+  };
+}
+
+export function stepScene(scene, look, elapsedSeconds, features = {}) {
   const dt = clampStep(elapsedSeconds);
   const amount = 1 - Math.exp(-dt / SMOOTHING_SECONDS);
+  const extras = { ...EXTRA_LOOK, ...look };
+  approach(scene, 'reactionStrength', clamp(extras.reaction, 0, 1), amount);
+  approach(scene, 'warmth', clamp(extras.warmth, -1, 1), amount);
+  approach(scene, 'motionAmount', clamp(extras.motionAmount, LIMITS.motionAmount.min, 1), amount);
+  approach(scene, 'thickness', clamp(extras.thickness, LIMITS.thickness.min, LIMITS.thickness.max), amount);
+  approach(scene, 'dimness', clamp(extras.dimness, 0, 1), amount);
+  approach(scene, 'ringGlow', clamp(extras.ringGlow, 0, 1), amount);
+  approach(scene, 'ringSmoothing', clamp(extras.ringSmoothing, 0, 1), amount);
+  approach(scene, 'bgDim', clamp(extras.bgDim, 0, LIMITS.bgDim.max), amount);
+  approach(scene, 'particleLevel', extras.particles ? 1 : 0, amount);
+  for (const id of STYLES) scene.styleWeights[id] = lerp(scene.styleWeights[id], id === extras.style ? 1 : 0, amount);
+  scene.fade = clamp(extras.fade, 0, 1);
+  followFeatures(scene, features, dt);
+  const boosts = reactionBoosts(scene);
   approach(scene, 'speed', clamp(look.speed, LIMITS.speed.min, LIMITS.speed.max), amount);
   approach(scene, 'brightness', clamp(look.brightness, LIMITS.brightness.min, LIMITS.brightness.max), amount);
   approach(scene, 'pulseHz', clamp(look.pulseHz, 0, LIMITS.pulseHz.max), amount);
@@ -115,11 +200,17 @@ export function stepScene(scene, look, elapsedSeconds) {
   for (const id of Object.keys(scene.paletteWeights)) {
     scene.paletteWeights[id] = lerp(scene.paletteWeights[id], id === look.palette ? 1 : 0, amount);
   }
-  scene.time += dt * scene.speed;
+  scene.time += dt * Math.min(scene.speed * boosts.speed, LIMITS.speed.max) * scene.motionAmount;
   const hueRate = Math.min(scene.speed * scene.hueRate, LIMITS.hueRate.max);
   scene.hue = wrap(scene.hue + dt * hueRate);
   const pulseHz = Math.min(scene.pulseHz * scene.speed, LIMITS.pulseHz.max);
   scene.pulsePhase = wrap(scene.pulsePhase + dt * pulseHz);
+}
+
+function applyWarmth(color, warmth) {
+  const [red, green, blue] = color;
+  if (warmth >= 0) return [red, green * (1 - WARM_GREEN_CUT * warmth), blue * (1 - WARM_BLUE_CUT * warmth)];
+  return [red * (1 + WARM_BLUE_CUT * warmth), green * (1 + WARM_GREEN_CUT * warmth), blue];
 }
 
 function blendedColor(scene, position) {
@@ -135,7 +226,19 @@ function blendedColor(scene, position) {
     blue += color[2] * weight;
     total += weight;
   }
-  return [red / total, green / total, blue / total];
+  return applyWarmth([red / total, green / total, blue / total], scene.warmth);
+}
+
+export const paletteColor = (scene, position) => blendedColor(scene, wrap(position));
+
+export function effectiveBrightness(scene) {
+  const boosted = Math.min(scene.brightness * reactionBoosts(scene).brightness, LIMITS.brightness.max);
+  return boosted * scene.fade;
+}
+
+export function backgroundColor(scene) {
+  const keep = (1 - scene.dimness) * scene.fade;
+  return scene.background.map((channel) => Math.round(channel * keep));
 }
 
 export function pulseFactor(scene) {
@@ -147,6 +250,8 @@ export function buildFrame(scene) {
   const beams = [];
   const layoutCount = Math.max(1, scene.countFloat);
   const pulse = pulseFactor(scene);
+  const brightness = effectiveBrightness(scene);
+  const width = BASE_BEAM_WIDTH * scene.softness * scene.thickness * reactionBoosts(scene).spread;
   for (let index = 0; index < LIMITS.beams.max; index += 1) {
     const level = clamp(scene.countFloat - index, 0, 1);
     if (level < 0.001) break;
@@ -164,12 +269,12 @@ export function buildFrame(scene) {
         dx: Math.cos(shape.angle),
         dy: Math.sin(shape.angle),
         color,
-        intensity: level * weight * scene.brightness * pulse,
-        width: BASE_BEAM_WIDTH * scene.softness,
+        intensity: level * weight * brightness * pulse,
+        width,
       });
     }
   }
-  return { beams, background: scene.background.map(Math.round) };
+  return { beams, background: backgroundColor(scene) };
 }
 
 export function estimateLuminance(frame) {
