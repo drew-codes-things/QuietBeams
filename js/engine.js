@@ -278,15 +278,20 @@ export function stepScene(scene, look, elapsedSeconds, features = {}) {
   scene.pulsePhase = wrap(scene.pulsePhase + dt * pulseHz);
 }
 
+export function linearToSrgb(light) {
+  const unit = light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055;
+  return unit * 255;
+}
+
 function limitRedShare(color) {
-  const [red, green, blue] = color;
+  const [red, green, blue] = color.map(srgbToLinear);
   const total = red + green + blue;
   if (total <= 0 || red / total <= MAX_RED_SHARE) return color;
   const others = green + blue;
   const wantedOthers = (red * (1 - MAX_RED_SHARE)) / MAX_RED_SHARE;
-  if (others <= 0) return [red, wantedOthers / 2, wantedOthers / 2];
+  if (others <= 0) return [color[0], linearToSrgb(wantedOthers / 2), linearToSrgb(wantedOthers / 2)];
   const lift = wantedOthers / others;
-  return [red, green * lift, blue * lift];
+  return [color[0], linearToSrgb(green * lift), linearToSrgb(blue * lift)];
 }
 
 function applyWarmth(color, warmth) {

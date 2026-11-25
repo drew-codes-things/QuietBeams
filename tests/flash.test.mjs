@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { LIMITS, MOTIONS, createScene, stepScene, buildFrame, estimateLuminance } from '../js/engine.js';
+import { LIMITS, MOTIONS, createScene, paletteColor, srgbToLinear, stepScene, buildFrame, estimateLuminance } from '../js/engine.js';
 import { PALETTES, PRESETS } from '../js/presets.js';
 import { resolveLook, sanitizeSettings, settingsFromPreset, loadSettings, saveSettings, STORAGE_KEY } from '../js/settings.js';
 import { WCAG_LUMINANCE_STEP, MAX_FLASHES_PER_SECOND, worstFlashesPerSecond, largestStep, findSwings } from './flashcounter.mjs';
@@ -9,6 +9,9 @@ const SETTLE_SECONDS = 10;
 const MEASURE_SECONDS = 40;
 const STRICT_STEP = 0.0005;
 const STRICT_MAX_FLASHES = 2;
+const MAX_LINEAR_RED_SHARE = 0.7;
+const WARMTH_STEPS = 20;
+const PALETTE_STEPS = 200;
 const results = [];
 let failures = 0;
 
@@ -123,6 +126,21 @@ check('no palette contains saturated red', () => {
     for (const [red, green, blue] of stops) {
       const saturatedRed = red > 200 && green < 60 && blue < 60;
       assert.ok(!saturatedRed, `${id} has ${red},${green},${blue}`);
+    }
+  }
+});
+
+check('red stays under its share of the light in linear light at every warmth and palette position', () => {
+  const look = resolveLook(settingsFromPreset('party'));
+  for (const id of Object.keys(PALETTES)) {
+    const scene = createScene(PALETTES, { ...look, palette: id });
+    for (let step = 0; step <= WARMTH_STEPS; step += 1) {
+      scene.warmth = -1 + (2 * step) / WARMTH_STEPS;
+      for (let position = 0; position < PALETTE_STEPS; position += 1) {
+        const [red, green, blue] = paletteColor(scene, position / PALETTE_STEPS).map(srgbToLinear);
+        const share = red / (red + green + blue);
+        assert.ok(share <= MAX_LINEAR_RED_SHARE + 1e-9, `${id} warmth ${scene.warmth.toFixed(1)} position ${position / PALETTE_STEPS} has a linear red share of ${share.toFixed(3)}`);
+      }
     }
   }
 });
