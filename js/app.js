@@ -59,6 +59,7 @@ const FULLSCREEN_IDLE_MS = 3000;
 const FILL_HINT_MS = 9000;
 const EXIT_CONTROL_MS = 3000;
 const TIMER_TICK_MS = 1000;
+const SESSION_DARK_FADE = 0.002;
 const REPEATABLE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const CALM_DOWN_DIMNESS = 0.2;
 const CUE_VISIBLE_MS = 8000;
@@ -584,7 +585,7 @@ function toggleFocusTimer() {
 }
 
 function updateTimers() {
-  if (sessionMinutes() && !sessionFinished && currentFade() === 0) {
+  if (sessionMinutes() && !sessionFinished && currentFade() === 0 && scene.fade <= SESSION_DARK_FADE) {
     sessionFinished = true;
     paused = true;
     syncControls();

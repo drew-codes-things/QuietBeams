@@ -4,6 +4,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { LIMITS } from '../js/engine.js';
+import { SESSION_FADE_SECONDS } from '../js/timers.js';
 import { STORAGE_KEY, settingsFromPreset } from '../js/settings.js';
 import { MAX_FLASHES_PER_SECOND } from './flashcounter.mjs';
 import { DESKTOP, launchChrome, withTimeout, CHECK_TIMEOUT_MS, makeScratchDirectory } from './chrome.mjs';
@@ -24,6 +25,12 @@ const LOAD_STEP_LIMIT = 0.05;
 const LOAD_OVERSHOOT_LIMIT = 0.02;
 const STEADY_FRAMES = 20;
 const MISSING_HOOK_WAIT_MS = 1200;
+const SESSION_MINUTES = 15;
+const SESSION_END_WAIT_MS = 30000;
+const SESSION_POLL_MS = 500;
+const SESSION_HALF_FADE_MS = 1500;
+const DARK_MEAN_LIMIT = 0.0005;
+const RESTART_SAMPLE_MS = 1500;
 
 const LOAD_SAMPLER = `(() => {
   globalThis.loadMeans = [];
@@ -226,6 +233,37 @@ await check('asking for the test hook on a copy without it does not throw', asyn
   await send('Network.setBlockedURLs', { urls: [] });
   const newProblems = browser.problems.slice(before).filter((problem) => !/Failed to load resource/.test(problem));
   assert.deepEqual(newProblems, []);
+});
+
+await check('a finished session ends fully black and Play restarts it smoothly', async () => {
+  await fresh({ ...partyMaximum, style: 'ambient', reaction: 0, particles: false });
+  await evaluate(`(() => {
+    const select = document.getElementById('session-minutes');
+    select.value = '${SESSION_MINUTES}';
+    select.dispatchEvent(new Event('change'));
+    globalThis.skewMs = 0;
+    const real = performance.now.bind(performance);
+    performance.now = () => real() + globalThis.skewMs;
+    globalThis.skewMs = ${(SESSION_MINUTES * 60 - SESSION_FADE_SECONDS / 2) * 1000};
+    return true;
+  })()`);
+  await sleep(SESSION_HALF_FADE_MS);
+  await evaluate(`globalThis.skewMs += ${SESSION_FADE_SECONDS * 1000}; true`);
+  let finished = false;
+  for (let waited = 0; waited < SESSION_END_WAIT_MS && !finished; waited += SESSION_POLL_MS) {
+    await sleep(SESSION_POLL_MS);
+    finished = (await evaluate("document.getElementById('timer-status').textContent")).startsWith('Session finished');
+  }
+  assert.ok(finished, 'the session never finished');
+  await sleep(SESSION_POLL_MS);
+  const darkMean = await evaluate('probe.meanNow()');
+  assert.ok(darkMean <= DARK_MEAN_LIMIT, `the screen ended at a mean luminance of ${darkMean.toFixed(4)}, not black`);
+  await evaluate("globalThis.restartMeans = []; document.getElementById('play-pause').click(); true");
+  await evaluate(`new Promise((resolve) => { const stop = performance.now() + ${RESTART_SAMPLE_MS}; const sample = () => { restartMeans.push(probe.meanNow()); if (performance.now() < stop) requestAnimationFrame(sample); else resolve(true); }; sample(); })`);
+  const means = await evaluate('restartMeans');
+  const biggestStep = Math.max(...means.slice(1).map((value, index) => Math.abs(value - means[index])));
+  assert.ok(biggestStep <= LOAD_STEP_LIMIT, `the restart stepped by ${biggestStep.toFixed(3)} between two frames`);
+  return `ended at ${darkMean.toFixed(5)}, restart biggest step ${biggestStep.toFixed(3)} over ${means.length} frames`;
 });
 
 const copyOfApp = makeScratchDirectory('quiet-beams-sw-');
