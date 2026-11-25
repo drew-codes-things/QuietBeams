@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0f14">
+<meta name="description" content="Slow, gentle moving beams of light with calm presets. A comfort tool, not a treatment.">
+<title>Quiet Beams</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<div id="app" class="app">
+  <canvas id="stage" role="img" aria-label="Soft beams of coloured light moving slowly"></canvas>
+  <header class="top">
+    <h1>Quiet Beams</h1>
+    <p class="safety" id="safety">Comfort tool, not a treatment. Nothing here flashes more than 3 times a second. Stop if you feel unwell.</p>
+  </header>
+  <div id="controls" class="controls">
+    <p id="preset-summary" class="summary" aria-live="polite"></p>
+    <div id="presets" class="presets" role="group" aria-label="Presets"></div>
+    <div class="actions">
+      <button type="button" id="play-pause" aria-label="Pause">Pause</button>
+      <button type="button" id="adjust-toggle" aria-expanded="false" aria-controls="adjust">Adjust</button>
+      <button type="button" id="fullscreen" aria-label="Enter fullscreen">Fullscreen</button>
+      <button type="button" id="hide-controls" aria-label="Hide controls">Hide</button>
+    </div>
+    <section id="adjust" class="adjust" aria-label="Adjust" hidden>
+      <label for="speed">Speed <output id="speed-value" for="speed"></output></label>
+      <input type="range" id="speed">
+      <label for="brightness">Brightness <output id="brightness-value" for="brightness"></output></label>
+      <input type="range" id="brightness">
+      <label for="beams">Beams <output id="beams-value" for="beams"></output></label>
+      <input type="range" id="beams">
+      <label for="palette">Colours</label>
+      <select id="palette"></select>
+      <label for="motion">Motion</label>
+      <select id="motion"></select>
+      <label class="switch" for="sound"><input type="checkbox" id="sound"> Soft sound (off by default)</label>
+      <p class="keys">Keys: Space pause, F fullscreen, 1 to 6 presets, arrows speed and brightness, M sound, H hide controls.</p>
+    </section>
+  </div>
+  <button type="button" id="show-controls" class="show-controls" aria-label="Show controls" hidden>Controls</button>
+</div>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "quiet-beams",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check js/engine.js && node --check js/presets.js && node --check js/settings.js && node --check js/render.js && node --check js/audio.js && node --check js/app.js && node --check js/testhook.js && node --check sw.js",
+    "test": "node tests/flash.test.mjs",
+    "test:browser": "node tests/browser.test.mjs",
+    "serve": "python3 -m http.server 8080"
+  }
+}
