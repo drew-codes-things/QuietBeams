@@ -601,7 +601,7 @@ function updateTimers() {
   byId('timer-announce').textContent = state.phase === 'work' ? 'Focus time has started.' : 'Time for a gentle break.';
   globalThis.clearTimeout(cueTimer);
   cueTimer = globalThis.setTimeout(() => { byId('timer-announce').textContent = ''; }, CUE_VISIBLE_MS);
-  audio.chime();
+  if (settings.sound) audio.chime();
 }
 
 const KEY_ACTIONS = {

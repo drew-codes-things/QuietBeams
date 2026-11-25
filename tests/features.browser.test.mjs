@@ -22,6 +22,7 @@ const LINEAR_LIGHT_EXPONENT = 2.2;
 const CAP_TOLERANCE = (1 + LIMITS.reactionBrightness.max) ** LINEAR_LIGHT_EXPONENT * (1 + LIMITS.reactionSpread.max);
 const RECORD_MILLISECONDS = 3200;
 const SAMPLE_INTERVAL_MS = 33;
+const CHIME_WAIT_MS = 1500;
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
 
 const results = [];
@@ -141,6 +142,26 @@ await check('Space keeps its native job on checkboxes and summaries and still to
   assert.equal(await pressSpace(), false, 'Space was swallowed on a checkbox');
   await evaluate('document.activeElement.blur(); true');
   assert.equal(await evaluate("(() => { const event = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }); document.body.dispatchEvent(event); return event.defaultPrevented; })()"), true, 'Space no longer toggles play');
+});
+
+await check('the focus timer chime stays silent while Sound is unticked and plays when it is ticked', async () => {
+  const oscillatorsAfter = async (soundOn) => {
+    await open(DESKTOP);
+    await evaluate(`(() => {
+      globalThis.oscillators = 0;
+      const create = AudioContext.prototype.createOscillator;
+      AudioContext.prototype.createOscillator = function (...args) { globalThis.oscillators += 1; return create.apply(this, args); };
+      quietBeamsTest.audioHub();
+      const box = document.getElementById('sound');
+      if (box.checked !== ${soundOn}) box.click();
+      document.getElementById('focus-toggle').click();
+      return true;
+    })()`);
+    await sleep(CHIME_WAIT_MS);
+    return evaluate('globalThis.oscillators');
+  };
+  assert.equal(await oscillatorsAfter(false), 0, 'the chime played with Sound unticked');
+  assert.ok(await oscillatorsAfter(true) > 0, 'the chime never played with Sound ticked');
 });
 
 await check('every control group exists and every new input has an accessible name', async () => {
