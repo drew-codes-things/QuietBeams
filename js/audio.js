@@ -1,20 +1,40 @@
 const MAX_LEVEL = 0.12;
 const FADE_SECONDS = 1.5;
+const FADE_TIME_CONSTANT = FADE_SECONDS / 5;
+const STOP_DELAY_SECONDS = FADE_SECONDS * 1.5;
+const SEAM_CROSSFADE_SECONDS = 0.5;
+const BROWN_WARMUP_SAMPLES = 2000;
 const PAD_FREQUENCIES = Object.freeze([110, 164.81, 220.4]);
 const NOISE_SECONDS = 4;
 const BROWN_STEP = 0.02;
 const BROWN_GAIN = 3.5;
 
-function buildBrownNoise(context) {
-  const length = context.sampleRate * NOISE_SECONDS;
-  const buffer = context.createBuffer(1, length, context.sampleRate);
-  const samples = buffer.getChannelData(0);
+function brownSamples(count, random) {
+  const samples = new Float32Array(count);
   let last = 0;
-  for (let index = 0; index < length; index += 1) {
-    const white = Math.random() * 2 - 1;
-    last = (last + BROWN_STEP * white) / (1 + BROWN_STEP);
-    samples[index] = last * BROWN_GAIN;
+  for (let index = -BROWN_WARMUP_SAMPLES; index < count; index += 1) {
+    last = (last + BROWN_STEP * (random() * 2 - 1)) / (1 + BROWN_STEP);
+    if (index >= 0) samples[index] = last * BROWN_GAIN;
   }
+  return samples;
+}
+
+export function buildSeamlessNoise(sampleRate, random = Math.random) {
+  const length = Math.round(sampleRate * NOISE_SECONDS);
+  const overlap = Math.round(sampleRate * SEAM_CROSSFADE_SECONDS);
+  const raw = brownSamples(length + overlap, random);
+  const loop = raw.slice(0, length);
+  for (let index = 0; index < overlap; index += 1) {
+    const angle = (Math.PI / 2) * (index / overlap);
+    loop[index] = raw[index] * Math.sin(angle) + raw[length + index] * Math.cos(angle);
+  }
+  return loop;
+}
+
+function buildBrownNoise(context) {
+  const samples = buildSeamlessNoise(context.sampleRate);
+  const buffer = context.createBuffer(1, samples.length, context.sampleRate);
+  buffer.copyToChannel(samples, 0);
   return buffer;
 }
 
@@ -61,15 +81,14 @@ export function createAudio() {
   function fadeOutCurrent() {
     if (!current) return;
     const { gain, sources } = current;
-    const stopAt = context.currentTime + FADE_SECONDS;
-    gain.gain.cancelScheduledValues(context.currentTime);
-    gain.gain.setValueAtTime(gain.gain.value, context.currentTime);
-    gain.gain.linearRampToValueAtTime(0, stopAt);
-    sources.forEach((source) => source.stop(stopAt + 0.05));
+    const now = context.currentTime;
+    gain.gain.setTargetAtTime(0, now, FADE_TIME_CONSTANT);
+    sources.forEach((source) => source.stop(now + STOP_DELAY_SECONDS));
     current = null;
   }
 
   function play(kind) {
+    if (current && current.kind === kind) return true;
     const AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!AudioContextClass) return false;
     context = context || new AudioContextClass();
@@ -80,8 +99,8 @@ export function createAudio() {
     gain.connect(context.destination);
     const sources = BUILDERS[kind](context, gain);
     sources.forEach((source) => source.start());
-    gain.gain.linearRampToValueAtTime(MAX_LEVEL, context.currentTime + FADE_SECONDS);
-    current = { gain, sources };
+    gain.gain.setTargetAtTime(MAX_LEVEL, context.currentTime, FADE_TIME_CONSTANT);
+    current = { gain, sources, kind };
     return true;
   }
 
