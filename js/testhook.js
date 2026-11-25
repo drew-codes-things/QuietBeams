@@ -14,7 +14,7 @@ function meanLuminance(sampleContext, stage) {
   return total / (data.length / 4);
 }
 
-export function installTestHook({ stage, advance, applySettings, setPaused }) {
+export function installTestHook({ stage, advance, applySettings, setPaused, resetScene }) {
   const sample = document.createElement('canvas');
   sample.width = SAMPLE_WIDTH;
   sample.height = SAMPLE_HEIGHT;
@@ -24,6 +24,7 @@ export function installTestHook({ stage, advance, applySettings, setPaused }) {
     prepare(rawSettings) {
       setPaused(true);
       applySettings(rawSettings);
+      resetScene();
       const frames = Math.round(WARMUP_SECONDS * 30);
       for (let index = 0; index < frames; index += 1) advance(1 / 30);
     },

@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { LIMITS } from '../js/engine.js';
+import { settingsFromPreset } from '../js/settings.js';
+import { MAX_FLASHES_PER_SECOND } from './flashcounter.mjs';
+import { DESKTOP, launchChrome } from './chrome.mjs';
+import { PIXEL_PROBE } from './pixelprobe.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const WEB_PORT = 8767;
+const DEBUG_PORT = 9335;
+const NARROWER = { ...DESKTOP, width: 1272 };
+const FRAME_RATES = [30, 60, 144, 240];
+const BRIGHTNESS_TOLERANCE = 0.05;
+const CAP_TOLERANCE = 1.1;
+const SETTLE_MS = 2500;
+const LEAD_IN_MS = 500;
+const STIMULUS_MS = 4000;
+
+const partyMaximum = { ...settingsFromPreset('party'), speed: LIMITS.speed.max, brightness: LIMITS.brightness.max, beams: LIMITS.beams.max };
+const scenarios = { 'party at slider maximums': partyMaximum, 'party defaults': settingsFromPreset('party'), 'autistic defaults': settingsFromPreset('autistic') };
+
+const results = [];
+let failures = 0;
+async function check(name, run) {
+  if (process.env.ONLY && !name.startsWith('baseline') && !name.includes(process.env.ONLY)) return;
+  try {
+    const detail = await run();
+    results.push(`ok   ${name}${detail ? `  ${detail}` : ''}`);
+  } catch (error) {
+    failures += 1;
+    results.push(`FAIL ${name}\n     ${error.message}`);
+  }
+}
+
+const browser = await launchChrome(root, WEB_PORT, DEBUG_PORT);
+const { send, evaluate, open } = browser;
+
+async function fresh(settings) {
+  await evaluate('localStorage.clear()').catch(() => {});
+  await open(DESKTOP);
+  await evaluate(PIXEL_PROBE);
+  await evaluate(`quietBeamsTest.prepare(${JSON.stringify(settings)})`);
+  await evaluate("probe.key(' ')");
+  assert.equal(await evaluate("document.getElementById('play-pause').textContent"), 'Pause');
+  await sleep(SETTLE_MS);
+}
+
+async function measure(settings, stimulus) {
+  await fresh(settings);
+  await evaluate('probe.start()');
+  await sleep(LEAD_IN_MS);
+  const stop = await stimulus();
+  await sleep(STIMULUS_MS);
+  if (stop) await stop();
+  return evaluate('probe.stop()');
+}
+
+const nothing = async () => null;
+const inPage = (code) => async () => {
+  await evaluate(`globalThis.stimulus = ${code}`);
+  return () => evaluate('clearInterval(stimulus)');
+};
+const realResize = (everyMilliseconds) => async () => {
+  let narrow = false;
+  let stopped = false;
+  const loop = (async () => {
+    while (!stopped) {
+      narrow = !narrow;
+      await send('Emulation.setDeviceMetricsOverride', narrow ? NARROWER : DESKTOP);
+      await sleep(everyMilliseconds);
+    }
+  })();
+  return async () => {
+    stopped = true;
+    await loop;
+    await send('Emulation.setDeviceMetricsOverride', DESKTOP);
+  };
+};
+const heldKey = (key, code, windowsVirtualKeyCode, text) => async () => {
+  let stopped = false;
+  const loop = (async () => {
+    for (let press = 0; !stopped; press += 1) {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, text, autoRepeat: press > 0 });
+      await sleep(33);
+    }
+  })();
+  return async () => {
+    stopped = true;
+    await loop;
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
+  };
+};
+const heldSpace = heldKey(' ', 'Space', 32, ' ');
+const heldEnterOnPlayButton = async () => {
+  await evaluate("document.getElementById('play-pause').focus()");
+  return heldKey('Enter', 'Enter', 13, '\r')();
+};
+const spaceTappedEvery33 = inPage("setInterval(() => probe.key(' ', false), 33)");
+const stallsOf120 = inPage('setInterval(() => { const end = performance.now() + 120; while (performance.now() < end) {} }, 200)');
+const tabReturning = async () => {
+  await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+  await evaluate('(() => { const end = performance.now() + 1500; while (performance.now() < end) {} return true; })()');
+  return null;
+};
+
+const stimuli = {
+  'real viewport resize at 5 Hz': realResize(200),
+  'Space held with key repeat': heldSpace,
+  'Enter held on the focused Pause button': heldEnterOnPlayButton,
+  'Space tapped every 33 ms without the repeat flag': spaceTappedEvery33,
+  'main thread stalls of 120 ms five times a second': stallsOf120,
+  'tab returning after a 1.5 s stall': tabReturning,
+};
+
+const baselines = {};
+for (const [label, settings] of Object.entries(scenarios)) {
+  await check(`baseline, ${label}`, async () => {
+    const result = await measure(settings, nothing);
+    baselines[label] = result;
+    assert.ok(result.synchronousFlashesPerSecond <= MAX_FLASHES_PER_SECOND, `${result.synchronousFlashesPerSecond} flashes per second`);
+    return `flashes/s ${result.synchronousFlashesPerSecond}, mean luminance ${result.meanLumMin} to ${result.meanLumMax}`;
+  });
+}
+
+for (const [label, settings] of Object.entries(scenarios)) {
+  for (const [name, stimulus] of Object.entries(stimuli)) {
+    await check(`${name}, ${label}`, async () => {
+      const result = await measure(settings, stimulus);
+      const cap = baselines[label].meanLumMax * CAP_TOLERANCE;
+      assert.ok(result.synchronousFlashesPerSecond <= MAX_FLASHES_PER_SECOND, `${result.synchronousFlashesPerSecond} flashes per second (limit ${MAX_FLASHES_PER_SECOND})`);
+      assert.ok(result.meanLumMax <= cap, `mean luminance peaked at ${result.meanLumMax}, above the baseline cap ${cap.toFixed(4)}`);
+      return `flashes/s ${result.synchronousFlashesPerSecond}, mean luminance ${result.meanLumMin} to ${result.meanLumMax}`;
+    });
+  }
+}
+
+for (const [label, settings] of Object.entries(scenarios)) {
+  await check(`steady brightness is the same at 30, 60, 144 and 240 fps, ${label}`, async () => {
+    await fresh(settings);
+    const means = {};
+    const peaks = {};
+    for (const fps of FRAME_RATES) {
+      const series = await evaluate(`(() => { quietBeamsTest.prepare(${JSON.stringify(settings)}); return quietBeamsTest.run(8, ${fps}); })()`);
+      const tail = series.slice(-4 * fps);
+      means[fps] = tail.reduce((total, value) => total + value, 0) / tail.length;
+      peaks[fps] = Math.max(...series);
+    }
+    for (const fps of FRAME_RATES) {
+      assert.ok(Math.abs(means[fps] / means[60] - 1) <= BRIGHTNESS_TOLERANCE, `${fps} fps mean ${means[fps].toFixed(4)} against ${means[60].toFixed(4)} at 60 fps`);
+      assert.ok(peaks[fps] <= peaks[60] * CAP_TOLERANCE, `${fps} fps peak ${peaks[fps].toFixed(4)} above the 60 fps peak ${peaks[60].toFixed(4)}`);
+    }
+    return FRAME_RATES.map((fps) => `${fps}fps ${means[fps].toFixed(4)}`).join('  ');
+  });
+}
+
+await check('a resize repaints at the steady brightness, not dimmer', async () => {
+  await fresh(settingsFromPreset('party'));
+  await evaluate("document.getElementById('play-pause').click()");
+  await sleep(700);
+  const before = await evaluate(`(() => { quietBeamsTest.run(1, 60); return probe.meanNow(); })()`);
+  await send('Emulation.setDeviceMetricsOverride', NARROWER);
+  await sleep(500);
+  const after = await evaluate('probe.meanNow()');
+  await send('Emulation.setDeviceMetricsOverride', DESKTOP);
+  assert.ok(Math.abs(after / before - 1) <= 0.15, `mean luminance ${before.toFixed(4)} before a resize, ${after.toFixed(4)} after`);
+  return `${before.toFixed(4)} then ${after.toFixed(4)}`;
+});
+
+const copyOfApp = mkdtempSync(join(tmpdir(), 'quiet-beams-sw-'));
+for (const entry of ['index.html', 'style.css', 'sw.js', 'manifest.webmanifest', 'icon.svg', 'js']) cpSync(join(root, entry), join(copyOfApp, entry), { recursive: true });
+const secondBrowser = await launchChrome(copyOfApp, 8768, 9336);
+
+await check('a returning user gets a fixed file and old caches are deleted', async () => {
+  const { evaluate: run, open: openCopy } = secondBrowser;
+  await openCopy(DESKTOP);
+  await run('navigator.serviceWorker.ready.then(() => true)');
+  await run("caches.open('quiet-beams-v1').then(() => true)");
+  await sleep(1100);
+  const presetsPath = join(copyOfApp, 'js/presets.js');
+  writeFileSync(presetsPath, readFileSync(presetsPath, 'utf8').replace("label: 'Calm'", "label: 'Calm FIXED'"));
+  const swPath = join(copyOfApp, 'sw.js');
+  writeFileSync(swPath, readFileSync(swPath, 'utf8').replace(/const RELEASE = '[^']*'/, "const RELEASE = '9.9.9'"));
+  const labels = [];
+  for (let visit = 0; visit < 3; visit += 1) {
+    await openCopy(DESKTOP);
+    await sleep(600);
+    labels.push(await run("document.querySelector('#presets button').textContent"));
+  }
+  let names = await run('caches.keys()');
+  for (let attempt = 0; attempt < 60 && !(names.length === 1 && names[0] === 'quiet-beams-9.9.9'); attempt += 1) {
+    await sleep(250);
+    await run('navigator.serviceWorker.getRegistration().then((registration) => registration.update()).then(() => true)');
+    names = await run('caches.keys()');
+  }
+  assert.equal(labels[0], 'Calm FIXED', `first reload showed ${labels[0]}`);
+  assert.deepEqual(names, ['quiet-beams-9.9.9']);
+  return `labels ${labels.join(' | ')}, caches ${names.join(',')}`;
+});
+
+secondBrowser.close();
+browser.close();
+console.log(results.join('\n'));
+console.log(`\n${results.length - failures} passed, ${failures} failed`);
+process.exit(failures === 0 ? 0 : 1);

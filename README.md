@@ -16,7 +16,7 @@ Calm, Autistic, ADHD, Focus, Seeking, Party. Adjust panel: speed, brightness, co
 
 ## Keys
 
-Space pause, F fullscreen, 1 to 6 presets, arrow keys speed and brightness, M sound, H hide controls.
+Space pause, F fullscreen, 1 to 6 presets, arrow keys speed and brightness, M sound, H hide controls. Holding a key acts once, and the arrow keys are the only keys that repeat.
 
 ## Tests
 
@@ -24,4 +24,4 @@ Space pause, F fullscreen, 1 to 6 presets, arrow keys speed and brightness, M so
     npm test
     npm run test:browser
 
-`npm test` simulates every preset and the slider extremes and checks flashes per second. `npm run test:browser` needs Google Chrome, drives it headless, measures real canvas pixels and writes screenshots to `shots/`.
+`npm test` simulates every preset and the slider extremes and checks flashes per second, plus the engine, settings, audio and service worker rules. `npm run test:browser` needs Google Chrome, drives it headless, measures real canvas pixels and writes screenshots to `shots/`. Bump `version` in `package.json` and `RELEASE` in `sw.js` together for each release so returning users drop the old cache.

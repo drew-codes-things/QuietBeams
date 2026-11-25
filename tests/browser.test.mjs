@@ -19,6 +19,11 @@ const RUN_SECONDS = 20;
 const STRICT_STEP = 0.005;
 const STRICT_MAX_FLASHES = 2;
 const DESKTOP = { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false };
+const PRESET_KEY_SETTLE_MS = 300;
+const HELD_KEY_PRESSES = 30;
+const HELD_KEY_INTERVAL_MS = 33;
+const PANEL_SETTLE_MS = 450;
+const PANEL_MIN_GAP_MS = 390;
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
 
 const children = [];
@@ -178,6 +183,7 @@ async function main() {
   });
 
   await check('settings are remembered after reload', async () => {
+    await sleep(PRESET_KEY_SETTLE_MS);
     await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: '4', bubbles: true }))");
     await open(DESKTOP);
     assert.equal(await evaluate("document.querySelector('#presets [aria-pressed=true]').dataset.preset"), 'focus');
@@ -209,6 +215,118 @@ async function main() {
     const overflow = await evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth');
     assert.equal(overflow, 0);
     await shoot('phone.png');
+  });
+
+  const keyDown = (key, code, windowsVirtualKeyCode, autoRepeat) => send('Input.dispatchKeyEvent', {
+    type: 'keyDown', key, code, windowsVirtualKeyCode, text: key.length === 1 ? key : undefined, autoRepeat,
+  });
+  const holdKey = async (key, code, windowsVirtualKeyCode, presses = HELD_KEY_PRESSES) => {
+    for (let press = 0; press < presses; press += 1) {
+      await keyDown(key, code, windowsVirtualKeyCode, press > 0);
+      await sleep(HELD_KEY_INTERVAL_MS);
+    }
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
+  };
+  const tapKey = async (key, code, windowsVirtualKeyCode, presses, intervalMs) => {
+    for (let press = 0; press < presses; press += 1) {
+      await keyDown(key, code, windowsVirtualKeyCode, false);
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
+      await sleep(intervalMs);
+    }
+  };
+  const watchPanel = () => evaluate(`globalThis.panelChanges = []; new MutationObserver(() => panelChanges.push(performance.now())).observe(document.getElementById('controls'), { attributes: true, attributeFilter: ['hidden'] }); true`);
+  const smallestGap = (times) => Math.min(Infinity, ...times.slice(1).map((time, index) => time - times[index]));
+
+  for (const motionPreference of ['no-preference', 'reduce']) {
+    await check(`holding H hides the controls once, and tapping H is limited to one change per 400 ms (${motionPreference})`, async () => {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motionPreference }] });
+      await open(DESKTOP);
+      await watchPanel();
+      await holdKey('h', 'KeyH', 72);
+      await sleep(PANEL_SETTLE_MS);
+      const heldChanges = await evaluate('panelChanges.length');
+      assert.equal(heldChanges, 1, `${heldChanges} panel changes while H was held`);
+      await open(DESKTOP);
+      await watchPanel();
+      await tapKey('h', 'KeyH', 72, 30, 40);
+      const times = await evaluate('panelChanges');
+      assert.ok(times.length >= 2, `only ${times.length} panel changes from the taps`);
+      assert.ok(smallestGap(times) >= PANEL_MIN_GAP_MS, `two panel changes only ${smallestGap(times).toFixed(0)} ms apart`);
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+      return `held ${heldChanges}, taps ${times.length} changes, smallest gap ${smallestGap(times).toFixed(0)} ms`;
+    });
+  }
+
+  await check('holding F asks for fullscreen once, and a rejected exit is handled', async () => {
+    await open(DESKTOP);
+    await evaluate("globalThis.fullscreenCalls = 0; HTMLElement.prototype.requestFullscreen = function () { fullscreenCalls += 1; return Promise.resolve(); }; true");
+    await holdKey('f', 'KeyF', 70);
+    const held = await evaluate('fullscreenCalls');
+    assert.equal(held, 1, `${held} fullscreen requests while F was held`);
+    await sleep(PANEL_SETTLE_MS);
+    await tapKey('f', 'KeyF', 70, 20, 40);
+    const tapped = await evaluate('fullscreenCalls');
+    assert.ok(tapped <= 1 + Math.ceil((20 * 40) / PANEL_MIN_GAP_MS), `${tapped} requests from 20 taps in 800 ms`);
+    await open(DESKTOP);
+    await evaluate("globalThis.unhandled = 0; addEventListener('unhandledrejection', () => { unhandled += 1; }); Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => document.body }); document.exitFullscreen = () => Promise.reject(new Error('refused')); true");
+    await tapKey('f', 'KeyF', 70, 1, 300);
+    assert.equal(await evaluate('unhandled'), 0);
+    return `held ${held}, tapped ${tapped}`;
+  });
+
+  await check('holding a digit or M acts once', async () => {
+    await open(DESKTOP);
+    await evaluate("globalThis.saves = 0; const original = Storage.prototype.setItem; Storage.prototype.setItem = function (...args) { saves += 1; return original.apply(this, args); }; true");
+    await holdKey('2', 'Digit2', 50);
+    assert.equal(await evaluate('saves'), 1);
+    const before = await evaluate("document.getElementById('sound').checked");
+    await holdKey('m', 'KeyM', 77);
+    assert.notEqual(await evaluate("document.getElementById('sound').checked"), before);
+    await evaluate("document.getElementById('sound').checked && document.getElementById('sound').click(); true");
+  });
+
+  await check('the frame loop survives an exception in one frame', async () => {
+    await open(DESKTOP);
+    await evaluate("quietBeamsTest.prepare(JSON.parse(localStorage.getItem('quiet-beams.settings.v1') || '{}')); true");
+    await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); true");
+    await evaluate(`(() => { const canvas = document.getElementById('stage').getContext('2d'); const original = canvas.fillRect.bind(canvas); let thrown = false; globalThis.fills = 0; canvas.fillRect = (...args) => { fills += 1; if (!thrown && fills === 5) { thrown = true; throw new Error('injected frame failure'); } return original(...args); }; return true; })()`);
+    await sleep(800);
+    const fills = await evaluate('fills');
+    assert.ok(fills > 20, `only ${fills} frames were drawn after the failure`);
+    const expected = problems.filter((problem) => /injected frame failure|Frame failed/.test(problem));
+    assert.ok(expected.length >= 1, 'the failure was not logged');
+    problems.splice(0, problems.length, ...problems.filter((problem) => !expected.includes(problem)));
+    return `${fills} frames after the failure`;
+  });
+
+  await check('a hostile stored palette does not brick the app', async () => {
+    await open(DESKTOP);
+    try {
+      await evaluate(`localStorage.setItem('quiet-beams.settings.v1', '{"preset":"party","palette":["vivid"],"motion":["fan"],"speed":"1.5"}')`);
+      await open(DESKTOP);
+      assert.equal(await evaluate("document.querySelectorAll('#presets button').length"), PRESETS.length);
+      const label = await evaluate("document.getElementById('play-pause').textContent");
+      await evaluate("document.getElementById('play-pause').click()");
+      assert.notEqual(await evaluate("document.getElementById('play-pause').textContent"), label);
+    } finally {
+      await evaluate('localStorage.clear()');
+    }
+  });
+
+  await check('pausing fades the sound out and resuming brings it back', async () => {
+    await open(DESKTOP);
+    await evaluate("globalThis.fadeTargets = []; const original = AudioParam.prototype.setTargetAtTime; AudioParam.prototype.setTargetAtTime = function (value, time, constant) { fadeTargets.push(value); return original.call(this, value, time, constant); }; true");
+    await evaluate("document.getElementById('sound').click(); true");
+    await sleep(100);
+    assert.ok((await evaluate('fadeTargets')).some((value) => value > 0), 'the sound never faded in');
+    await evaluate('fadeTargets.length = 0; true');
+    await tapKey(' ', 'Space', 32, 1, 0);
+    assert.ok((await evaluate('fadeTargets')).includes(0), 'pausing did not fade the sound out');
+    await evaluate('fadeTargets.length = 0; true');
+    await sleep(PANEL_MIN_GAP_MS + 100);
+    await tapKey(' ', 'Space', 32, 1, 0);
+    assert.ok((await evaluate('fadeTargets')).some((value) => value > 0), 'resuming did not bring the sound back');
+    await evaluate("document.getElementById('sound').click(); true");
   });
 
   await check('no console errors or exceptions in the page', async () => {

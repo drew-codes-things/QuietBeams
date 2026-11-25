@@ -1,13 +1,22 @@
-import { LIMITS, MOTIONS, createScene, stepScene, buildFrame } from './engine.js';
+import { LIMITS, MOTIONS, clampStep, createScene, stepScene, buildFrame } from './engine.js';
 import { PALETTES, PALETTE_LABELS, MOTION_LABELS, PRESETS, REDUCED_MOTION_PRESET_ID } from './presets.js';
-import { drawFrame, trailAlpha } from './render.js';
+import { drawFrame, resizeKeepingPicture, trailAlpha } from './render.js';
 import { createAudio } from './audio.js';
+import { createRateLimiter } from './ratelimit.js';
 import { findPreset, loadSettings, resolveLook, saveSettings, sanitizeSettings, settingsFromPreset } from './settings.js';
 
 const MAX_PIXEL_RATIO = 1.5;
 const SPEED_KEY_STEP = LIMITS.speed.step;
 const BRIGHTNESS_KEY_STEP = LIMITS.brightness.step;
 const SLIDERS = ['speed', 'brightness', 'beams'];
+const PANEL_CHANGE_GAP_MS = 400;
+const PAUSE_CHANGE_GAP_MS = 400;
+const FULLSCREEN_CHANGE_GAP_MS = 400;
+const SOUND_KEY_GAP_MS = 400;
+const PRESET_KEY_GAP_MS = 250;
+const RESIZE_DEBOUNCE_MS = 150;
+const MIN_PAINT_SECONDS = 0.0145;
+const REPEATABLE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
 const byId = (id) => document.getElementById(id);
 const stage = byId('stage');
@@ -21,6 +30,14 @@ settings.sound = false;
 let paused = reducedMotionQuery.matches;
 let scene = createScene(PALETTES, resolveLook(settings));
 let lastTimestamp = null;
+let resizeTimer = null;
+let lastFrameError = null;
+let pendingSeconds = 0;
+const mayChangePanel = createRateLimiter(PANEL_CHANGE_GAP_MS);
+const mayChangePause = createRateLimiter(PAUSE_CHANGE_GAP_MS);
+const mayChangeFullscreen = createRateLimiter(FULLSCREEN_CHANGE_GAP_MS);
+const maySwitchSoundByKey = createRateLimiter(SOUND_KEY_GAP_MS);
+const maySwitchPresetByKey = createRateLimiter(PRESET_KEY_GAP_MS);
 
 function persist() {
   saveSettings(settings);
@@ -28,9 +45,16 @@ function persist() {
 
 function resizeStage() {
   const ratio = Math.min(globalThis.devicePixelRatio || 1, MAX_PIXEL_RATIO);
-  stage.width = Math.max(1, Math.round(stage.clientWidth * ratio));
-  stage.height = Math.max(1, Math.round(stage.clientHeight * ratio));
-  paintFrame(1);
+  const width = Math.max(1, Math.round(stage.clientWidth * ratio));
+  const height = Math.max(1, Math.round(stage.clientHeight * ratio));
+  if (width === stage.width && height === stage.height) return;
+  resizeKeepingPicture(stage, width, height);
+  if (paused) paintFrame(1);
+}
+
+function scheduleResize() {
+  globalThis.clearTimeout(resizeTimer);
+  resizeTimer = globalThis.setTimeout(resizeStage, RESIZE_DEBOUNCE_MS);
 }
 
 function paintFrame(fadeAlpha) {
@@ -38,15 +62,30 @@ function paintFrame(fadeAlpha) {
 }
 
 export function advance(elapsedSeconds) {
-  stepScene(scene, resolveLook(settings), elapsedSeconds);
-  paintFrame(trailAlpha(elapsedSeconds));
+  pendingSeconds += clampStep(elapsedSeconds);
+  if (pendingSeconds < MIN_PAINT_SECONDS) return;
+  const step = clampStep(pendingSeconds);
+  pendingSeconds = 0;
+  stepScene(scene, resolveLook(settings), step);
+  paintFrame(trailAlpha(step));
+}
+
+function reportFrameFailure(error) {
+  if (lastFrameError === error.message) return;
+  lastFrameError = error.message;
+  console.error('Frame failed, continuing with the next frame', error);
 }
 
 function tick(timestamp) {
+  globalThis.requestAnimationFrame(tick);
   const elapsed = lastTimestamp === null ? 0 : (timestamp - lastTimestamp) / 1000;
   lastTimestamp = timestamp;
-  if (!paused) advance(elapsed);
-  globalThis.requestAnimationFrame(tick);
+  if (paused) return;
+  try {
+    advance(elapsed);
+  } catch (error) {
+    reportFrameFailure(error);
+  }
 }
 
 function renderPresetButtons() {
@@ -104,15 +143,17 @@ function syncControls() {
   playButton.setAttribute('aria-label', paused ? 'Play' : 'Pause');
 }
 
-function startSoundForPreset() {
-  if (settings.sound) audio.play(findPreset(settings.preset).soundKind);
+function syncSound() {
+  const audible = settings.sound && !paused && !document.hidden;
+  if (audible) audio.play(findPreset(settings.preset).soundKind);
+  else audio.stop();
 }
 
 function choosePreset(id) {
   settings = settingsFromPreset(id, settings.sound);
   persist();
   syncControls();
-  startSoundForPreset();
+  syncSound();
 }
 
 function changeSetting(key, value) {
@@ -123,25 +164,24 @@ function changeSetting(key, value) {
 
 function setSound(enabled) {
   settings = { ...settings, sound: enabled };
-  if (enabled) startSoundForPreset();
-  else audio.stop();
+  syncSound();
   persist();
   syncControls();
 }
 
 function togglePause() {
+  if (!mayChangePause()) return;
   paused = !paused;
   lastTimestamp = null;
   syncControls();
+  syncSound();
 }
 
 function toggleFullscreen() {
+  if (!mayChangeFullscreen()) return;
   const app = byId('app');
-  if (document.fullscreenElement) {
-    document.exitFullscreen();
-    return;
-  }
-  if (app.requestFullscreen) app.requestFullscreen().catch(() => {});
+  const change = document.fullscreenElement ? document.exitFullscreen() : app.requestFullscreen?.();
+  change?.catch((error) => console.warn('Fullscreen change was refused', error));
 }
 
 function syncFullscreenLabel() {
@@ -151,6 +191,7 @@ function syncFullscreenLabel() {
 }
 
 function setControlsHidden(hidden) {
+  if (byId('controls').hidden === hidden || !mayChangePanel()) return;
   byId('controls').hidden = hidden;
   byId('show-controls').hidden = !hidden;
   if (hidden) byId('show-controls').focus();
@@ -158,6 +199,7 @@ function setControlsHidden(hidden) {
 }
 
 function toggleAdjust() {
+  if (!mayChangePanel()) return;
   const panel = byId('adjust');
   const open = panel.hidden;
   panel.hidden = !open;
@@ -171,7 +213,7 @@ function nudge(key, direction, step) {
 const KEY_ACTIONS = {
   ' ': togglePause,
   f: toggleFullscreen,
-  m: () => setSound(!settings.sound),
+  m: () => maySwitchSoundByKey() && setSound(!settings.sound),
   h: () => setControlsHidden(!byId('controls').hidden),
   ArrowUp: () => nudge('brightness', 1, BRIGHTNESS_KEY_STEP),
   ArrowDown: () => nudge('brightness', -1, BRIGHTNESS_KEY_STEP),
@@ -184,12 +226,16 @@ function handleKey(event) {
   const typing = target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox');
   const onButton = target instanceof HTMLButtonElement;
   if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
-  const digit = Number(event.key);
-  if (digit >= 1 && digit <= PRESETS.length) {
-    choosePreset(PRESETS[digit - 1].id);
+  const action = KEY_ACTIONS[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+  if (event.repeat && !REPEATABLE_KEYS.has(event.key)) {
+    if (action || event.key === 'Enter') event.preventDefault();
     return;
   }
-  const action = KEY_ACTIONS[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+  const digit = Number(event.key);
+  if (digit >= 1 && digit <= PRESETS.length) {
+    if (maySwitchPresetByKey()) choosePreset(PRESETS[digit - 1].id);
+    return;
+  }
   if (!action) return;
   if (onButton && event.key === ' ') return;
   if (target instanceof HTMLInputElement && target.type === 'range' && event.key.startsWith('Arrow')) return;
@@ -216,25 +262,30 @@ function start() {
   document.addEventListener('fullscreenchange', syncFullscreenLabel);
   document.addEventListener('visibilitychange', () => {
     lastTimestamp = null;
-    if (document.hidden) audio.stop();
-    else startSoundForPreset();
+    syncSound();
   });
-  globalThis.addEventListener('resize', resizeStage);
+  globalThis.addEventListener('resize', scheduleResize);
   reducedMotionQuery.addEventListener('change', (event) => {
     if (!event.matches) return;
     paused = true;
     syncControls();
+    syncSound();
   });
   registerOfflineSupport();
   globalThis.requestAnimationFrame(tick);
   if (new URLSearchParams(globalThis.location.search).has('test')) {
-    import('./testhook.js').then((hook) => hook.installTestHook({ stage, context, advance, getScene: () => scene, applySettings, setPaused }));
+    import('./testhook.js').then((hook) => hook.installTestHook({ stage, context, advance, getScene: () => scene, applySettings, setPaused, resetScene }));
   }
 }
 
 function applySettings(raw) {
   settings = sanitizeSettings(raw);
   syncControls();
+}
+
+function resetScene() {
+  scene = createScene(PALETTES, resolveLook(settings));
+  pendingSeconds = 0;
 }
 
 function setPaused(value) {
