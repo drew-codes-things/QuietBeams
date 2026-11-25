@@ -1,4 +1,5 @@
 const RELEASE = '1.1.0';
+const SERVER_ERROR_STATUS = 500;
 const CACHE_PREFIX = 'quiet-beams-';
 const CACHE_NAME = `${CACHE_PREFIX}${RELEASE}`;
 const ASSETS = [
@@ -12,6 +13,7 @@ const ASSETS = [
   './apple-touch-icon.png',
   './js/app.js',
   './js/engine.js',
+  './js/crossings.js',
   './js/presets.js',
   './js/settings.js',
   './js/render.js',
@@ -27,7 +29,6 @@ const ASSETS = [
   './js/timers.js',
   './js/recorder.js',
   './js/recordui.js',
-  './js/testhook.js',
   './fonts/ibm-plex-sans-latin-400-normal.woff2',
   './fonts/ibm-plex-sans-latin-500-normal.woff2',
   './fonts/ibm-plex-sans-latin-600-normal.woff2',
@@ -42,15 +43,24 @@ const cacheKeyFor = (request) => {
 
 async function fetchFreshThenFallBack(request) {
   const cache = await caches.open(CACHE_NAME);
+  const key = cacheKeyFor(request);
+  let response;
   try {
-    const response = await fetch(request, { cache: 'no-cache' });
-    if (response.ok) await cache.put(cacheKeyFor(request), response.clone());
-    return response;
+    response = await fetch(request, { cache: 'no-cache' });
   } catch (error) {
-    const cached = await cache.match(cacheKeyFor(request));
+    const cached = await cache.match(key);
     if (cached) return cached;
     throw error;
   }
+  if (response.ok) {
+    await cache.put(key, response.clone()).catch((error) => console.warn('Could not keep a copy for offline use', error));
+    return response;
+  }
+  if (response.status >= SERVER_ERROR_STATUS) {
+    const cached = await cache.match(key);
+    if (cached) return cached;
+  }
+  return response;
 }
 
 self.addEventListener('install', (event) => {

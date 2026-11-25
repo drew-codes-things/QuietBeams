@@ -63,6 +63,7 @@ export function createRecordingUi({ byId, stage, getMedia, repaint }) {
       if (error.name !== 'AbortError') byId('preview-note').textContent = `Sharing failed: ${error.message}`;
     });
     byId('preview').hidden = false;
+    byId('preview-download').focus();
     document.dispatchEvent(new CustomEvent('quietbeams:clip', { detail: blob }));
   }
 
@@ -113,14 +114,19 @@ export function createRecordingUi({ byId, stage, getMedia, repaint }) {
     else start();
   }
 
-  function paint(scene, look, fade) {
+  function paint(scene, fade) {
     if (!session) return;
-    session.renderer.paint(scene, look, fade);
+    session.renderer.paint(scene, fade);
     if (session.watermark) drawWatermark(session.canvas.getContext('2d'), session.canvas.width, session.canvas.height, session.watermark);
   }
 
   fillOptions();
   byId('preview-close').addEventListener('click', closePreview);
+  byId('preview').addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    closePreview();
+    byId('record').focus();
+  });
   byId('preview-again').addEventListener('click', () => {
     closePreview();
     start();

@@ -12,7 +12,8 @@ const STYLE_DEFAULTS = Object.freeze({
   style: 'lasers', ringShape: 'circle', ringBars: 64, ringSmoothing: 0.6, ringGlow: 0.5, bgBlur: 8, bgDim: 0.5, autoHide: false,
 });
 const NEUTRAL_DEFAULTS = Object.freeze({ motionAmount: 1, thickness: 1, dimness: 0, volume: 1, freezeColours: false });
-export const KEPT_ACROSS_PRESETS = Object.freeze(['style', 'ringShape', 'ringBars', 'ringSmoothing', 'ringGlow', 'bgBlur', 'bgDim', 'autoHide', 'volume']);
+export const KEPT_ACROSS_PRESETS = Object.freeze(['style', 'ringShape', 'ringBars', 'ringSmoothing', 'ringGlow', 'bgBlur', 'bgDim', 'autoHide', 'volume', 'predictable', 'freezeColours']);
+export const REDUCED_MOTION_REACTION_CAP = 0.2;
 
 const snap = (value, { min, max, step }) => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
@@ -74,7 +75,7 @@ export function resolveLook(settings, { reducedMotion = false, fade = 1 } = {}) 
     softness: preset.softness,
     hueRate: frozen ? 0 : Math.min(preset.hueRate, LIMITS.hueRate.max),
     background: preset.background,
-    reaction: reducedMotion ? Math.min(settings.reaction, 0.2) : settings.reaction,
+    reaction: reducedMotion ? Math.min(settings.reaction, REDUCED_MOTION_REACTION_CAP) : settings.reaction,
     warmth: settings.warmth,
     motionAmount: settings.motionAmount,
     thickness: settings.thickness,

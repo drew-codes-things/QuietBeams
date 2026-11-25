@@ -11,6 +11,7 @@ export const SOURCE_LABELS = Object.freeze({
 const RAW_AUDIO_CONSTRAINTS = Object.freeze({ echoCancellation: false, noiseSuppression: false, autoGainControl: false });
 
 export class SourceError extends Error {}
+export class SourceSupersededError extends SourceError {}
 
 function stopTracks(stream) {
   stream.getTracks().forEach((track) => track.stop());
@@ -19,8 +20,11 @@ function stopTracks(stream) {
 export function createAudioInput({ getHub = getAudioHub, mediaDevices = globalThis.navigator?.mediaDevices } = {}) {
   let active = null;
   let onEnded = () => {};
+  let generation = 0;
+  const elementNodes = new WeakMap();
 
   function release() {
+    generation += 1;
     if (!active) return;
     const { nodes, stream, element, url } = active;
     nodes.forEach((node) => node.disconnect());
@@ -55,11 +59,16 @@ export function createAudioInput({ getHub = getAudioHub, mediaDevices = globalTh
     if (!mediaDevices?.getUserMedia) throw new SourceError('This browser cannot use a microphone here. It needs https or localhost.');
     const hub = requireHub();
     release();
+    const mine = generation;
     let stream;
     try {
       stream = await mediaDevices.getUserMedia({ audio: RAW_AUDIO_CONSTRAINTS });
     } catch (error) {
       throw new SourceError(`The microphone was not allowed or not found (${error.name || 'error'}).`);
+    }
+    if (mine !== generation) {
+      stopTracks(stream);
+      throw new SourceSupersededError('A newer sound choice replaced the microphone request.');
     }
     const { node, toRecording } = attachStream(hub, stream, includeInRecording ? 1 : 0);
     active = { kind: 'mic', stream, nodes: [node, toRecording], toRecording };
@@ -70,11 +79,16 @@ export function createAudioInput({ getHub = getAudioHub, mediaDevices = globalTh
     if (!mediaDevices?.getDisplayMedia) throw new SourceError('This browser cannot share computer or tab sound.');
     const hub = requireHub();
     release();
+    const mine = generation;
     let shared;
     try {
       shared = await mediaDevices.getDisplayMedia({ video: true, audio: RAW_AUDIO_CONSTRAINTS });
     } catch (error) {
       throw new SourceError(`Sharing was cancelled or blocked (${error.name || 'error'}).`);
+    }
+    if (mine !== generation) {
+      stopTracks(shared);
+      throw new SourceSupersededError('A newer sound choice replaced the sharing request.');
     }
     shared.getVideoTracks().forEach((track) => track.stop());
     const audioTracks = shared.getAudioTracks();
@@ -95,7 +109,8 @@ export function createAudioInput({ getHub = getAudioHub, mediaDevices = globalTh
     const url = URL.createObjectURL(file);
     element.src = url;
     element.loop = true;
-    const node = hub.context.createMediaElementSource(element);
+    const node = elementNodes.get(element) || hub.context.createMediaElementSource(element);
+    elementNodes.set(element, node);
     node.connect(hub.master);
     active = { kind: 'file', element, url, nodes: [node] };
     try {

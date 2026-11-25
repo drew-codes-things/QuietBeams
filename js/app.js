@@ -5,20 +5,21 @@ import { createRenderer } from './renderer.js';
 import { createAudio } from './audio.js';
 import { existingAudioHub, getAudioHub, resumeAudioIfStopped, unlockAudio } from './audiocontext.js';
 import { createFeatureReader, describeDisplayAudioSupport } from './analysis.js';
-import { SOURCE_IDS, SOURCE_LABELS, SourceError, createAudioInput } from './audioinput.js';
+import { SOURCE_IDS, SOURCE_LABELS, SourceError, SourceSupersededError, createAudioInput } from './audioinput.js';
 import { ImageError, decodeImageFile, prepareImage } from './media.js';
 import { createRateLimiter } from './ratelimit.js';
 import { createRecordingUi } from './recordui.js';
 import { FOCUS_BREAK_MINUTES, FOCUS_WORK_MINUTES, SESSION_CHOICES, focusPhase, formatClock, sessionFade } from './timers.js';
 import { addSelect, addSlider, formatValue } from './fields.js';
 import {
-  KEPT_ACROSS_PRESETS, addCustomPreset, findPreset, loadCustomPresets, loadSettings, resolveLook, saveCustomPresets, saveSettings, sanitizeSettings, settingsFromPreset,
+  KEPT_ACROSS_PRESETS, REDUCED_MOTION_REACTION_CAP, addCustomPreset, findPreset, loadCustomPresets, loadSettings, resolveLook, saveCustomPresets, saveSettings, sanitizeSettings, settingsFromPreset,
 } from './settings.js';
 
 const MAX_PIXEL_RATIO = 2;
 const LOW_POWER_PIXEL_RATIO = 1;
 const LOW_POWER_CORES = 4;
 const SLOW_FRAME_SECONDS = 0.02;
+const MAX_COUNTED_FRAME_SECONDS = 0.25;
 const SLOW_FRAME_WINDOW_SECONDS = 3;
 const PHONE_AGENT = /android|iphone|ipad|ipod|mobile/i;
 const SPEED_KEY_STEP = LIMITS.speed.step;
@@ -60,6 +61,7 @@ const EXIT_CONTROL_MS = 3000;
 const TIMER_TICK_MS = 1000;
 const REPEATABLE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const CALM_DOWN_DIMNESS = 0.2;
+const CUE_VISIBLE_MS = 8000;
 
 const byId = (id) => document.getElementById(id);
 const stage = byId('stage');
@@ -81,6 +83,7 @@ let resizeTimer = null;
 let blurTimer = null;
 let idleTimer = null;
 let exitTimer = null;
+let cueTimer = null;
 let lastFrameError = null;
 let pendingSeconds = 0;
 let lowPower = (navigator.hardwareConcurrency || LOW_POWER_CORES + 1) <= LOW_POWER_CORES;
@@ -102,7 +105,7 @@ const currentFade = () => sessionFade((performance.now() - sessionStartedAt) / 1
 const currentLook = () => ({ ...resolveLook(settings, { reducedMotion: reducedMotionQuery.matches, fade: currentFade() }), lowPower });
 let scene = createScene(PALETTES, currentLook());
 const renderer = createRenderer(stage, () => media);
-const recording = createRecordingUi({ byId, stage, getMedia: () => media, repaint: () => paintFrame(1) });
+const recording = createRecordingUi({ byId, stage, getMedia: () => media, repaint: () => recording.paint(scene, 1) });
 
 function sessionMinutes() {
   return Number(byId('session-minutes').value) || 0;
@@ -137,14 +140,14 @@ function readFeatures(step) {
 }
 
 function paintFrame(fadeAlpha) {
-  const look = currentLook();
-  renderer.paint(scene, look, fadeAlpha);
-  recording.paint(scene, look, fadeAlpha);
+  renderer.paint(scene, fadeAlpha);
+  recording.paint(scene, fadeAlpha);
 }
 
 export function advance(elapsedSeconds, features) {
-  pendingSeconds += clampStep(elapsedSeconds);
-  if (pendingSeconds < MIN_PAINT_SECONDS) return;
+  const frameSeconds = clampStep(elapsedSeconds);
+  pendingSeconds += frameSeconds;
+  if (pendingSeconds + frameSeconds / 2 < MIN_PAINT_SECONDS) return;
   const step = clampStep(pendingSeconds);
   pendingSeconds = 0;
   stepScene(scene, currentLook(), step, features || readFeatures(step));
@@ -158,8 +161,9 @@ function reportFrameFailure(error) {
 }
 
 function watchFrameTime(elapsed) {
-  if (lowPower || elapsed === 0 || elapsed > SLOW_FRAME_SECONDS * 5) return;
-  slowSeconds = elapsed > SLOW_FRAME_SECONDS ? slowSeconds + elapsed : Math.max(0, slowSeconds - elapsed);
+  if (lowPower || elapsed === 0) return;
+  const counted = Math.min(elapsed, MAX_COUNTED_FRAME_SECONDS);
+  slowSeconds = counted > SLOW_FRAME_SECONDS ? slowSeconds + counted : Math.max(0, slowSeconds - counted);
   if (slowSeconds < SLOW_FRAME_WINDOW_SECONDS) return;
   lowPower = true;
   resizeStage();
@@ -246,9 +250,11 @@ function configureFields() {
 }
 
 function syncControls() {
+  byId('reaction').max = reducedMotionQuery.matches ? REDUCED_MOTION_REACTION_CAP : LIMITS.reaction.max;
   SLIDER_KEYS.forEach((key) => {
-    byId(key).value = settings[key];
-    byId(`${key}-value`).textContent = formatValue(settings[key]);
+    const shown = key === 'reaction' && reducedMotionQuery.matches ? Math.min(settings.reaction, REDUCED_MOTION_REACTION_CAP) : settings[key];
+    byId(key).value = shown;
+    byId(`${key}-value`).textContent = formatValue(shown);
   });
   Object.entries(CHECKBOXES).forEach(([key, id]) => { byId(id).checked = settings[key]; });
   byId('palette').value = settings.palette;
@@ -484,14 +490,27 @@ function reportSource(message) {
 }
 
 async function startSource(runner, successMessage) {
+  byId('source-start').disabled = true;
   try {
     await runner();
     reportSource(successMessage);
   } catch (error) {
+    if (error instanceof SourceSupersededError) return;
     reportSource(error instanceof SourceError ? error.message : `Could not start that source (${error.message}).`);
     byId('source').value = 'builtin';
-    describeSource();
+  } finally {
+    byId('source-start').disabled = false;
   }
+  describeSource();
+}
+
+function chooseSourceKind() {
+  const kind = byId('source').value;
+  if (kind === 'builtin') {
+    chooseSource();
+    return;
+  }
+  if (kind === 'file' && audioInput.activeKind() !== 'file') audioInput.stop();
   describeSource();
 }
 
@@ -574,7 +593,9 @@ function updateTimers() {
   if (key === lastFocusPhase) return;
   lastFocusPhase = key;
   byId('timer-announce').textContent = state.phase === 'work' ? 'Focus time has started.' : 'Time for a gentle break.';
-  if (settings.sound || audioInput.activeKind() !== 'builtin') audio.chime();
+  globalThis.clearTimeout(cueTimer);
+  cueTimer = globalThis.setTimeout(() => { byId('timer-announce').textContent = ''; }, CUE_VISIBLE_MS);
+  audio.chime();
 }
 
 const KEY_ACTIONS = {
@@ -588,10 +609,14 @@ const KEY_ACTIONS = {
   ArrowLeft: () => nudge('speed', -1, SPEED_KEY_STEP),
 };
 
+const NATIVE_SPACE_SELECTOR = 'a[href], input, select, textarea, summary, audio, video, [role="button"], [contenteditable]';
+
 function handleKey(event) {
   const target = event.target;
   const typing = target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox');
   const onButton = target instanceof HTMLButtonElement;
+  const keepsNativeSpace = event.key === ' ' && !onButton && target instanceof Element && target.closest(NATIVE_SPACE_SELECTOR) !== null;
+  if (keepsNativeSpace) return;
   if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
   const action = KEY_ACTIONS[event.key.length === 1 ? event.key.toLowerCase() : event.key];
   if (event.repeat && !REPEATABLE_KEYS.has(event.key)) {
@@ -630,7 +655,7 @@ function wireControls() {
   byId('calm-down').addEventListener('click', calmDown);
   byId('record').addEventListener('click', recording.toggle);
   byId('source-start').addEventListener('click', chooseSource);
-  byId('source').addEventListener('change', () => { if (byId('source').value === 'builtin') chooseSource(); });
+  byId('source').addEventListener('change', chooseSourceKind);
   byId('music-file').addEventListener('change', chooseMusicFile);
   byId('include-mic').addEventListener('change', (event) => audioInput.setIncludeMic(event.target.checked));
   byId('background-file').addEventListener('change', (event) => loadPicture('background', event.target.files[0]));
@@ -674,9 +699,14 @@ function start() {
   globalThis.requestAnimationFrame(tick);
   if (new URLSearchParams(globalThis.location.search).has('test')) {
     import('./testhook.js').then((hook) => hook.installTestHook({
-      stage, advance, applySettings, setPaused, resetScene, getScene: () => scene, recordCanvas: () => recording.recordCanvas(), getAudioHub,
+      stage, advance, applySettings, setPaused, setLowPower, resetScene, getScene: () => scene, recordCanvas: () => recording.recordCanvas(), getAudioHub,
     }));
   }
+}
+
+function setLowPower(value) {
+  lowPower = value;
+  resizeStage();
 }
 
 function applySettings(raw) {

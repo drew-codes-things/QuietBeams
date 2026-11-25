@@ -17,6 +17,7 @@ js/app.js
 js/audio.js
 js/audiocontext.js
 js/audioinput.js
+js/crossings.js
 js/engine.js
 js/fields.js
 js/media.js
@@ -28,6 +29,5 @@ js/render.js
 js/renderer.js
 js/settings.js
 js/styles.js
-js/testhook.js
 js/timers.js
 LICENSE

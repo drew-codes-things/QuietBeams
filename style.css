@@ -276,6 +276,7 @@ input[type="file"] { font: inherit; font-size: var(--fs-sm); color: var(--muted)
 .switch { display: flex; align-items: center; gap: var(--s-3); min-height: var(--touch); }
 
 .note { margin: 2px 0; font-size: var(--fs-xs); color: var(--muted); }
+.cue:not(:empty) { color: var(--text); border-left: 3px solid var(--line-strong); padding-left: var(--s-2); }
 
 .keys { margin: var(--s-1) 0 0; font-size: var(--fs-xs); color: var(--muted); }
 
@@ -381,7 +382,7 @@ input[type="file"] { font: inherit; font-size: var(--fs-sm); color: var(--muted)
 
 .sheet-close { display: none; }
 
-@media (max-width: 719px) {
+@media (max-width: 719px), (max-height: 480px) and (pointer: coarse) {
   .adjust {
     position: fixed;
     left: 0;
