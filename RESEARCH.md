@@ -15,13 +15,13 @@ What the app does about it:
 
 | Rule | How it is applied |
 |---|---|
-| At most 3 flashes per second | There is no strobe at all. The only rhythmic change is a soft brightness swell, capped at 1.2 cycles per second (`LIMITS.pulseHz`) after the speed slider is applied, so even the Party preset at maximum speed stays at or under half the allowed rate. |
+| At most 3 flashes per second | There is no strobe at all. The only rhythmic change is a soft brightness swell, capped at 1.2 cycles per second (`LIMITS.pulseHz`) after the speed slider is applied, so the swell stays under the allowed rate. Moving beams are held by a limiter that slows the scene whenever beams would sweep over the same spot more than about twice a second, and a hard cap keeps every pixel at or under the brightness setting. |
 | Small luminance swings | Swell depth is capped at 30 percent of a beam's own brightness (`LIMITS.pulseDepth`). Beams are thin lines on a dark ground, so whole-screen luminance moves far less than the 10 percent flash step. |
 | No saturated red | No palette contains saturated red. Warm palettes use amber and soft coral. |
 | No sudden changes | Every setting, including preset, palette, motion style and beam count, is eased over about 1.2 seconds. Changing preset blends rather than cuts. Changing motion style crossfades each beam's brightness instead of turning it, so no beam swings in one frame. A long frame (tab switch, lag) is clipped to 0.1 s for both the scene and the light trail, and the trail is normalised for frame time, so brightness is the same at 30, 60, 144 and 240 frames per second and a stall or a returning tab adds no extra light. |
 | Slow colour change | Colour cycling is capped at 0.02 cycles per second after the speed slider is applied, and changing the beam count does not move beams along the palette. |
 | Held keys and rapid input | A held key acts once (only the arrow keys repeat). Hiding or showing the controls, Pause, fullscreen, sound and preset keys are rate limited, and resizing the window repaints at the steady brightness after a short pause, so no input can make the screen or the panel flash more than 3 times a second. |
-| Slider ranges | Speed 0.1 to 1.2, brightness 0.1 to 0.8 (never full white), beams 1 to 16. Values from storage are type checked and clamped to the same ranges. |
+| Slider ranges | Speed 0.1 to 1.2, brightness 0.1 to 0.8 (every pixel is hard capped at the setting, so a pixel is never full white), beams 1 to 16. Values from storage are type checked and clamped to the same ranges. |
 | Stripe patterns | Beams are soft and few. The highest beam count is 16 and they are blurred, not hard-edged parallel stripes. |
 
 How this is checked: `npm test` simulates every preset at the slider extremes (and all motion and palette combinations for Party) and counts flashes per second at the WCAG 10 percent step and at a much stricter step. `npm run test:browser` does the same on real canvas pixels in headless Chrome, and also counts synchronous flashes over a 426 by 320 window at 1280 by 720 while the window is resized at 5 Hz, Space and Enter are held, the main thread stalls for 120 ms and a tab returns. See README for how to run them. These checks do not replace clinical testing with a tool such as PEAT or the Harding test. Anyone with photosensitive epilepsy should talk to their clinician before use, and everyone should stop if they feel unwell.
@@ -84,7 +84,7 @@ What hurts, and so is avoided here: chaotic multi-direction motion, sudden event
 | Calm | Speed 0.2, brightness 0.3, ocean blues, 4 beams, sweep, no swell | Slow, dim, cool light for winding down. Low arousal is the goal. This is a design choice following the same low, slow, cool principles as the Autistic preset, and no sleep claim is made. |
 | Focus | Speed 0.3, brightness 0.35, warm glow, 3 beams, wave, no swell, soft brown-style noise if sound is on | Low novelty, steady and warm so it fades into the background while working. The noise option follows the moderate arousal model above (weak evidence). |
 | Seeking | Speed 0.9, brightness 0.65, aurora colours, 10 beams, orbit, 0.4 Hz swell at 15 percent | For people who are under-responsive or sensory seeking and find calm presets dull. Richer and livelier, still smooth and well inside the flash limit. |
-| Party | Speed 1.2, brightness 0.75, vivid colours, 12 beams, fan, 1.2 Hz swell at 30 percent | Social, energetic look. It sits at the top of what the app allows, which is still at most half of the 3 per second limit, and it has no strobe. |
+| Party | Speed 1.2, brightness 0.75, vivid colours, 12 beams, fan, 1.2 Hz swell at 30 percent | Social, energetic look. It sits at the top of what the app allows, and a limiter slows beam motion whenever beams would sweep over the same spot more than about twice a second. It has no strobe. |
 
 ## 5. Design notes
 
@@ -109,7 +109,7 @@ How audio reactivity stays inside the flash limits:
 | Rule | How it is applied |
 |---|---|
 | Smoothed, never a beat flash | Bass, loudness and treble are followed with a 0.35 s attack and a 1 s release, and no value may move faster than 0.8 per second. A 2 Hz kick is attenuated to a gentle swell. |
-| Hard caps | The reaction can lift brightness by at most 20 percent (12 percent from bass, 8 percent from loudness), speed by at most 30 percent and beam spread by at most 40 percent. Brightness is then clamped to the same 0.8 limit as the slider, and speed to 1.2. |
+| Hard caps | The reaction can lift the brightness setting by at most 20 percent (12 percent from bass, 8 percent from loudness), which is about 35 to 80 percent more light output because screen light is not linear in the setting, speed by at most 30 percent and beam spread by at most 40 percent. Brightness is then clamped to the same 0.8 limit as the slider, and speed to 1.2. |
 | Strength is yours | Reaction strength is a slider from 0 to 1. Calm 0.2, Autistic 0.15, Focus 0.2, ADHD 0.5, Seeking and Party 0.6. Under the system reduced motion setting it is capped at 0.2 and particles are off. |
 | Pictures are capped | A background or centre picture is drawn with an opacity that keeps its average luminance at or under 35 percent of the brightness setting, so a white photo cannot flash or glare. |
 | Style changes are eased | Switching between Lasers, Ambient wallpaper and Ring bars crossfades over about 1.2 seconds. |

@@ -93,7 +93,7 @@ The app shows which format your browser will give before you record. Posting: do
 Nothing here flashes more than 3 times a second, and the safety layer applies to every style and every sound input:
 
 - there is no strobe, only slow eased changes, and style, preset, palette and motion changes crossfade;
-- the audio reaction is smoothed with an attack and a release, rate limited, and capped (at most 20 percent brighter, and never above the brightness limit);
+- the audio reaction is smoothed with an attack and a release, rate limited, and capped (the reaction setting scales the beam brightness setting by at most 20 percent, which is a larger step in light output because the screen is not linear, and every pixel is then hard capped at the brightness setting);
 - trails are normalised for frame time, so brightness is the same at 30, 60, 144 and 240 frames per second, and long frames are clipped;
 - held keys act once, and panel, pause, full screen, sound and preset keys are rate limited;
 - no palette contains saturated red, and pictures are capped in brightness.
