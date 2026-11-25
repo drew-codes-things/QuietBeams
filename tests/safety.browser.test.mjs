@@ -4,7 +4,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { LIMITS } from '../js/engine.js';
-import { settingsFromPreset } from '../js/settings.js';
+import { STORAGE_KEY, settingsFromPreset } from '../js/settings.js';
 import { MAX_FLASHES_PER_SECOND } from './flashcounter.mjs';
 import { DESKTOP, launchChrome, withTimeout, CHECK_TIMEOUT_MS, makeScratchDirectory } from './chrome.mjs';
 import { PIXEL_PROBE } from './pixelprobe.mjs';
@@ -19,6 +19,33 @@ const CAP_TOLERANCE = 1.1;
 const SETTLE_MS = 2500;
 const LEAD_IN_MS = 500;
 const STIMULUS_MS = 4000;
+const LOAD_SAMPLE_MS = 1500;
+const LOAD_STEP_LIMIT = 0.05;
+const LOAD_OVERSHOOT_LIMIT = 0.02;
+const STEADY_FRAMES = 20;
+
+const LOAD_SAMPLER = `(() => {
+  globalThis.loadMeans = [];
+  const linear = (value) => { const unit = value / 255; return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4; };
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 36;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  const sample = () => {
+    const stage = document.getElementById('stage');
+    if (stage) {
+      context.fillStyle = '#000';
+      context.fillRect(0, 0, 64, 36);
+      context.drawImage(stage, 0, 0, 64, 36);
+      const { data } = context.getImageData(0, 0, 64, 36);
+      let total = 0;
+      for (let index = 0; index < data.length; index += 4) total += 0.2126 * linear(data[index]) + 0.7152 * linear(data[index + 1]) + 0.0722 * linear(data[index + 2]);
+      globalThis.loadMeans.push(total / (data.length / 4));
+    }
+    if (performance.now() < ${LOAD_SAMPLE_MS}) requestAnimationFrame(sample);
+  };
+  addEventListener('DOMContentLoaded', () => requestAnimationFrame(sample));
+})();`;
 
 const partyMaximum = { ...settingsFromPreset('party'), speed: LIMITS.speed.max, brightness: LIMITS.brightness.max, beams: LIMITS.beams.max };
 const scenarios = { 'party at slider maximums': partyMaximum, 'party defaults': settingsFromPreset('party'), 'autistic defaults': settingsFromPreset('autistic') };
@@ -170,6 +197,23 @@ await check('a resize repaints at the steady brightness, not dimmer', async () =
   await send('Emulation.setDeviceMetricsOverride', DESKTOP);
   assert.ok(Math.abs(after / before - 1) <= 0.15, `mean luminance ${before.toFixed(4)} before a resize, ${after.toFixed(4)} after`);
   return `${before.toFixed(4)} then ${after.toFixed(4)}`;
+});
+
+await check('the first frames after a page load rise smoothly and never flash grey', async () => {
+  await evaluate('localStorage.clear()').catch(() => {});
+  await open(DESKTOP);
+  await evaluate(`localStorage.setItem(${JSON.stringify(STORAGE_KEY)}, ${JSON.stringify(JSON.stringify(settingsFromPreset('party')))})`);
+  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: LOAD_SAMPLER });
+  await open(DESKTOP);
+  await sleep(LOAD_SAMPLE_MS + SETTLE_MS);
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  const means = await evaluate('globalThis.loadMeans');
+  assert.ok(means.length > STEADY_FRAMES, `only ${means.length} frames sampled`);
+  const steady = means.slice(-STEADY_FRAMES).reduce((sum, value) => sum + value, 0) / STEADY_FRAMES;
+  const biggestStep = Math.max(...means.slice(1).map((value, index) => Math.abs(value - means[index])));
+  assert.ok(biggestStep <= LOAD_STEP_LIMIT, `mean luminance stepped by ${biggestStep.toFixed(3)} between two frames while loading`);
+  assert.ok(Math.max(...means) <= steady + LOAD_OVERSHOOT_LIMIT, `mean luminance reached ${Math.max(...means).toFixed(3)} while loading, steady ${steady.toFixed(3)}`);
+  return `first ${means[0].toFixed(3)}, highest ${Math.max(...means).toFixed(3)}, steady ${steady.toFixed(3)}, ${means.length} frames`;
 });
 
 const copyOfApp = makeScratchDirectory('quiet-beams-sw-');

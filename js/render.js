@@ -63,6 +63,8 @@ export function drawFrame(context, width, height, frame, fadeAlpha) {
   capLight(context, width, height, frame.lightCap);
 }
 
+export const openOpaqueContext = (canvas) => canvas.getContext('2d', { alpha: false });
+
 export function resizeKeepingPicture(canvas, width, height) {
   const snapshot = globalThis.document.createElement('canvas');
   snapshot.width = canvas.width;
@@ -70,5 +72,5 @@ export function resizeKeepingPicture(canvas, width, height) {
   snapshot.getContext('2d').drawImage(canvas, 0, 0);
   canvas.width = width;
   canvas.height = height;
-  canvas.getContext('2d').drawImage(snapshot, 0, 0, width, height);
+  openOpaqueContext(canvas).drawImage(snapshot, 0, 0, width, height);
 }
