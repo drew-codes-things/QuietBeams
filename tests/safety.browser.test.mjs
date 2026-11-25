@@ -31,6 +31,9 @@ const SESSION_POLL_MS = 500;
 const SESSION_HALF_FADE_MS = 1500;
 const DARK_MEAN_LIMIT = 0.0005;
 const RESTART_SAMPLE_MS = 1500;
+const PAUSE_GAP_MS = 1200;
+const TIMER_TICKS_MS = 2500;
+const LIT_MEAN_MINIMUM = 0.02;
 
 const LOAD_SAMPLER = `(() => {
   globalThis.loadMeans = [];

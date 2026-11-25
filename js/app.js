@@ -573,6 +573,7 @@ function clearPictures() {
 function restartSession() {
   sessionStartedAt = performance.now();
   sessionFinished = false;
+  byId('timer-status').textContent = '';
 }
 
 function toggleFocusTimer() {
@@ -585,7 +586,7 @@ function toggleFocusTimer() {
 }
 
 function updateTimers() {
-  if (sessionMinutes() && !sessionFinished && currentFade() === 0 && scene.fade <= SESSION_DARK_FADE) {
+  if (sessionMinutes() && !sessionFinished && currentFade() === 0 && (paused || scene.fade <= SESSION_DARK_FADE)) {
     sessionFinished = true;
     paused = true;
     syncControls();
