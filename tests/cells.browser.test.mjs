@@ -50,6 +50,7 @@ for (const viewport of PORTRAIT_VIEWPORTS) {
 
 const thinWave = { ...partyMaximum, motion: 'wave', thickness: 0.5 };
 add('wave at thickness 0.5, recording 9:16 from 1280x720, no countdown', thinWave, { record: 'vertical', seconds: 10 });
+add('wave at thickness 0.5 on a 2560x1080 stage', thinWave, { viewport: { width: 2560, height: 1080, deviceScaleFactor: 1, mobile: false }, seconds: 10 });
 add('wave at thickness 0.5, recording 16:9 from 390x844, no countdown', thinWave, { record: 'wide', seconds: 10, viewport: PORTRAIT_VIEWPORTS[1] });
 
 const results = [];
