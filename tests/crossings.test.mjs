@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { LIMITS, MOTIONS, createScene, stepScene, buildFrame } from '../js/engine.js';
-import { passLasts, staysWithinPassLimit } from '../js/crossings.js';
+import { LIMITS, MOTIONS, createScene, setScreenAspects, stepScene, buildFrame } from '../js/engine.js';
+import { lightWidthFor, passLasts, staysWithinPassLimit } from '../js/crossings.js';
 import { PALETTES, PRESETS } from '../js/presets.js';
 import { resolveLook, settingsFromPreset } from '../js/settings.js';
 
-const ASPECT = 16 / 9;
+const WIDE_ASPECT = 16 / 9;
+const PORTRAIT_ASPECT = 9 / 16;
 const COLUMNS = 64;
 const ROWS = 36;
 const CELL_OFFSET = 0.37;
@@ -26,7 +27,7 @@ function check(name, run) {
   }
 }
 
-function recordPasses(scene, previous, passes, time, dt) {
+function recordPasses(scene, aspect, previous, passes, time, dt) {
   const frame = buildFrame(scene);
   const present = new Set();
   for (const beam of frame.beams) {
@@ -38,14 +39,14 @@ function recordPasses(scene, previous, passes, time, dt) {
     for (let row = 0; row < ROWS; row += 1) {
       for (let column = 0; column < COLUMNS; column += 1) {
         const cell = row * COLUMNS + column;
-        const offsetX = ((column + CELL_OFFSET) / COLUMNS) * ASPECT - beam.x * ASPECT;
+        const offsetX = ((column + CELL_OFFSET) / COLUMNS) * aspect - beam.x * aspect;
         const offsetY = (row + CELL_OFFSET) / ROWS - beam.y;
         const along = offsetX * beam.dx + offsetY * beam.dy;
         const across = offsetX * beam.dy - offsetY * beam.dx;
         const onBeam = along > 0 && along < BEAM_REACH;
         next[cell] = onBeam ? across : NaN;
         if (onBeam && before[cell] === before[cell] && before[cell] * across < 0 && Math.abs(before[cell]) < MAX_JUMP) {
-          passes[cell].push({ time, lasts: passLasts(Math.abs(across - before[cell]) / dt) });
+          passes[cell].push({ time, lasts: passLasts(Math.abs(across - before[cell]) / dt, lightWidthFor(aspect)) });
         }
       }
     }
@@ -64,14 +65,14 @@ function worstWindow(passes) {
   return { violatingCells };
 }
 
-function measure(settings, { fps = 60, changesAt = null, seconds = MEASURE_SECONDS } = {}) {
+function measure(settings, { fps = 60, changesAt = null, seconds = MEASURE_SECONDS, aspects = [WIDE_ASPECT] } = {}) {
   let current = settings;
   let look = resolveLook(current);
   const scene = createScene(PALETTES, look);
+  setScreenAspects(scene, aspects[0], aspects[1] ?? null);
   const dt = 1 / fps;
   for (let index = 0; index < SETTLE_SECONDS * fps; index += 1) stepScene(scene, look, dt);
-  const passes = Array.from({ length: COLUMNS * ROWS }, () => []);
-  const previous = new Map();
+  const grids = aspects.map((aspect) => ({ aspect, previous: new Map(), passes: Array.from({ length: COLUMNS * ROWS }, () => []) }));
   let slowest = 1;
   for (let index = 0; index < seconds * fps; index += 1) {
     const change = changesAt ? changesAt(index * dt) : null;
@@ -81,9 +82,10 @@ function measure(settings, { fps = 60, changesAt = null, seconds = MEASURE_SECON
     }
     stepScene(scene, look, dt);
     slowest = Math.min(slowest, scene.limiter.timeScale);
-    recordPasses(scene, previous, passes, index * dt, dt);
+    for (const { aspect, previous, passes } of grids) recordPasses(scene, aspect, previous, passes, index * dt, dt);
   }
-  return { ...worstWindow(passes), slowest };
+  const violatingCells = grids.reduce((total, { passes }) => total + worstWindow(passes).violatingCells, 0);
+  return { violatingCells, slowest };
 }
 
 function assertCalm(report, label) {
@@ -120,6 +122,17 @@ check('moving the Beams slider keeps every existing beam where it is', () => {
   const after = buildFrame(probe).beams.filter((beam) => beam.slot < 3).map(({ slot, x, y, dx, dy }) => ({ slot, x, y, dx, dy }));
   assert.deepEqual(after, before);
 });
+
+const PORTRAIT_SIZES = { 'phone portrait 360x740': 360 / 740, 'tall 1080x1920': 1080 / 1920, 'tablet portrait 768x1024': 768 / 1024, 'square': 1 };
+for (const [name, aspect] of Object.entries(PORTRAIT_SIZES)) {
+  for (const motion of MOTIONS) {
+    check(`beam passes, ${motion} at party maximums, ${name}`, () => assertCalm(measure({ ...partyMaximum, motion }, { aspects: [aspect] }), `${motion}/${name}`));
+  }
+}
+
+for (const motion of MOTIONS) {
+  check(`beam passes on a wide screen and the 9:16 recording together, ${motion}`, () => assertCalm(measure({ ...partyMaximum, motion }, { aspects: [WIDE_ASPECT, PORTRAIT_ASPECT] }), `${motion}/recording`));
+}
 
 const drags = {
   'beams 12 to 3 once': { settings: { ...settingsFromPreset('party'), beams: 12 }, changesAt: (time) => (Math.abs(time - 5) < 1e-6 ? { ...settingsFromPreset('party'), beams: 3 } : null) },

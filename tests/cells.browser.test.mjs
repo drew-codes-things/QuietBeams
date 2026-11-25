@@ -13,6 +13,8 @@ const WIDE = { width: 2560, height: 1440, deviceScaleFactor: 1, mobile: false };
 const SECONDS = 14;
 const FLASH_LIMIT = 3;
 const STRICT_STEP = 0.05;
+const WORST_SWEEP_PHASE_SECONDS = 14;
+const PORTRAIT_VIEWPORTS = [[360, 740], [390, 844], [540, 960], [768, 1024], [1080, 1920]].map(([width, height]) => ({ width, height, deviceScaleFactor: 1, mobile: false }));
 
 const KICKS_AND_NOISE = `(t) => ({
   bass: Math.floor(t * 4) % 2,
@@ -42,6 +44,10 @@ add('beams slider 16 to 1 and back', { ...settingsFromPreset('party'), beams: 16
 });
 add('party and calm clicked every 100 ms', settingsFromPreset('party'), { changes: everyHundredMilliseconds([settingsFromPreset('calm'), settingsFromPreset('party')]) });
 
+for (const viewport of PORTRAIT_VIEWPORTS) {
+  add(`sweep at party maximums, ${viewport.width}x${viewport.height}, worst phase`, { ...partyMaximum, motion: 'sweep' }, { viewport, skipSeconds: WORST_SWEEP_PHASE_SECONDS, seconds: 16 });
+}
+
 const results = [];
 let failures = 0;
 async function check(name, run) {
@@ -59,11 +65,12 @@ async function check(name, run) {
 const browser = await launchChrome(root, WEB_PORT, DEBUG_PORT);
 const { evaluate, open } = browser;
 
-async function measure({ settings, fps, seconds, features, changes, viewport = DESKTOP }) {
+async function measure({ settings, fps, seconds, features, changes, viewport = DESKTOP, skipSeconds = 0 }) {
   await evaluate('localStorage.clear()').catch(() => {});
   await open(viewport);
   await evaluate('quietBeamsTest.setLowPower(false)');
   await evaluate(`quietBeamsTest.prepare(${JSON.stringify(settings)})`);
+  if (skipSeconds) await evaluate(`quietBeamsTest.fastForward(${skipSeconds})`);
   return evaluate(`quietBeamsTest.cellRun(${seconds}, ${fps}, ${features || 'null'}, ${changes || 'null'}, [0.1, ${STRICT_STEP}])`);
 }
 

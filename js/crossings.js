@@ -1,7 +1,7 @@
 export const LIMITER_COLUMNS = 64;
 export const LIMITER_ROWS = 36;
 const CELLS = LIMITER_COLUMNS * LIMITER_ROWS;
-const SCREEN_ASPECT = 16 / 9;
+const DEFAULT_ASPECT = 16 / 9;
 const BEAM_REACH = 2.1;
 const MAX_JUMP = 0.4;
 const MIN_VISIBLE_WEIGHT = 0.05;
@@ -21,9 +21,10 @@ const NEVER = -1e9;
 
 const CANDIDATE_SCALES = Array.from({ length: SCALE_STEPS }, (_, step) => MIN_TIME_SCALE ** (step / (SCALE_STEPS - 1)));
 
-export function createCrossingLimiter(keyCount) {
+export function createCrossingLimiter(keyCount, aspect = DEFAULT_ASPECT) {
   return {
     keyCount,
+    aspect,
     perpendicular: new Float32Array(keyCount * CELLS).fill(NaN),
     live: new Uint8Array(keyCount),
     past: new Float32Array(CELLS * PAST_EVENTS).fill(NEVER),
@@ -43,8 +44,10 @@ function forgetBeam(state, key) {
   state.live[key] = 0;
 }
 
-export function passLasts(perpendicularSpeed) {
-  return Math.max(MERGE_SECONDS, LIGHT_WIDTH / Math.max(perpendicularSpeed, MIN_SPEED));
+export const lightWidthFor = (aspect) => LIGHT_WIDTH * Math.min(1, aspect);
+
+export function passLasts(perpendicularSpeed, lightWidth = LIGHT_WIDTH) {
+  return Math.max(MERGE_SECONDS, lightWidth / Math.max(perpendicularSpeed, MIN_SPEED));
 }
 
 function sortByTime(times, lasts, count) {
@@ -94,18 +97,18 @@ function addArrival(state, cell, seconds, speed) {
 
 function trackBeam(state, line, realDt, sceneDt) {
   const row = line.key * CELLS;
-  const originX = line.x * SCREEN_ASPECT;
+  const originX = line.x * state.aspect;
   let cell = 0;
   for (let gy = 0; gy < LIMITER_ROWS; gy += 1) {
     const offsetY = (gy + 0.5) / LIMITER_ROWS - line.y;
     for (let gx = 0; gx < LIMITER_COLUMNS; gx += 1, cell += 1) {
-      const offsetX = ((gx + 0.5) / LIMITER_COLUMNS) * SCREEN_ASPECT - originX;
+      const offsetX = ((gx + 0.5) / LIMITER_COLUMNS) * state.aspect - originX;
       const along = offsetX * line.dx + offsetY * line.dy;
       const across = offsetX * line.dy - offsetY * line.dx;
       const before = state.perpendicular[row + cell];
       const onBeam = along > 0 && along < BEAM_REACH;
       if (onBeam && before === before && Math.abs(before) < MAX_JUMP) {
-        if (before * across < 0) recordEvent(state, cell, passLasts(Math.abs(across - before) / realDt));
+        if (before * across < 0) recordEvent(state, cell, passLasts(Math.abs(across - before) / realDt, lightWidthFor(state.aspect)));
         else if (sceneDt > 0) {
           const velocity = (across - before) / sceneDt;
           if (across * velocity < 0) {
@@ -135,7 +138,7 @@ function cellAllowsScale(state, cell, realSecondsPerSceneSecond) {
   if (total + arrivals <= MAX_PASSES_PER_WINDOW) return true;
   for (let index = 0; index < arrivals; index += 1) {
     timesScratch[total] = state.arrivals[cell * MAX_ARRIVALS + index] * realSecondsPerSceneSecond;
-    lastsScratch[total++] = passLasts(state.arrivalLasts[cell * MAX_ARRIVALS + index] / realSecondsPerSceneSecond);
+    lastsScratch[total++] = passLasts(state.arrivalLasts[cell * MAX_ARRIVALS + index] / realSecondsPerSceneSecond, lightWidthFor(state.aspect));
   }
   return staysWithinPassLimit(timesScratch, lastsScratch, total);
 }

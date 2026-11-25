@@ -27,6 +27,7 @@ export const STYLES = Object.freeze(['lasers', 'ambient', 'rings']);
 export const SPECTRUM_POINTS = 128;
 
 export const MOTIONS = Object.freeze(['sweep', 'fan', 'orbit', 'drift', 'wave']);
+const LIMITER_KEYS = MOTIONS.length * LIMITS.beams.max;
 
 const SMOOTHING_SECONDS = 1.2;
 const MAX_STEP_SECONDS = 0.1;
@@ -133,7 +134,8 @@ export function createScene(palettes, look) {
     ringLook: { shape: look.ringShape || 'circle', bars: look.ringBars || 64 },
     lowPower: Boolean(look.lowPower),
     time: 0,
-    limiter: createCrossingLimiter(MOTIONS.length * LIMITS.beams.max),
+    limiter: createCrossingLimiter(LIMITER_KEYS),
+    recordLimiter: null,
     hue: 0,
     pulsePhase: 0,
     speed: look.speed,
@@ -216,6 +218,17 @@ function driveDip(scene, look, dt) {
   }
 }
 
+export function setScreenAspects(scene, stageAspect, recordAspect = null) {
+  scene.limiter.aspect = stageAspect;
+  if (recordAspect === null) scene.recordLimiter = null;
+  else if (scene.recordLimiter) scene.recordLimiter.aspect = recordAspect;
+  else scene.recordLimiter = createCrossingLimiter(LIMITER_KEYS, recordAspect);
+}
+
+function activeLimiters(scene) {
+  return scene.recordLimiter ? [scene.limiter, scene.recordLimiter] : [scene.limiter];
+}
+
 export function stepScene(scene, look, elapsedSeconds, features = {}) {
   const dt = clampStep(elapsedSeconds);
   const amount = 1 - Math.exp(-dt / SMOOTHING_SECONDS);
@@ -252,9 +265,13 @@ export function stepScene(scene, look, elapsedSeconds, features = {}) {
   }
   const sceneSecondsPerRealSecond = Math.min(scene.speed * boosts.speed, LIMITS.speed.max) * scene.motionAmount;
   const sceneBefore = scene.time;
-  scene.time += dt * sceneSecondsPerRealSecond * scene.limiter.timeScale;
-  measureCrossings(scene.limiter, beamLines(scene), { realDt: dt, sceneDt: scene.time - sceneBefore, sceneSecondsPerRealSecond });
-  steerTimeScale(scene.limiter, dt);
+  const limiters = activeLimiters(scene);
+  scene.time += dt * sceneSecondsPerRealSecond * Math.min(...limiters.map((limiter) => limiter.timeScale));
+  const lines = beamLines(scene);
+  for (const limiter of limiters) {
+    measureCrossings(limiter, lines, { realDt: dt, sceneDt: scene.time - sceneBefore, sceneSecondsPerRealSecond });
+    steerTimeScale(limiter, dt);
+  }
   const hueRate = Math.min(scene.speed * scene.hueRate, LIMITS.hueRate.max);
   scene.hue = wrap(scene.hue + dt * hueRate);
   const pulseHz = Math.min(scene.pulseHz * scene.speed, LIMITS.pulseHz.max);

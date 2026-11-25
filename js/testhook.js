@@ -3,6 +3,7 @@ import { relativeLuminance } from './engine.js';
 const SAMPLE_WIDTH = 64;
 const SAMPLE_HEIGHT = 36;
 const WARMUP_SECONDS = 10;
+const FAST_FORWARD_FPS = 30;
 const CELL_COLUMNS = 128;
 const CELL_ROWS = 72;
 const WINDOW_WIDTH_SHARE = 341 / 1280;
@@ -33,6 +34,10 @@ export function installTestHook({ stage, advance, applySettings, setPaused, setL
       resetScene();
       const frames = Math.round(WARMUP_SECONDS * 30);
       for (let index = 0; index < frames; index += 1) advance(1 / 30);
+    },
+    fastForward(seconds) {
+      const frames = Math.round(seconds * FAST_FORWARD_FPS);
+      for (let index = 0; index < frames; index += 1) advance(1 / FAST_FORWARD_FPS);
     },
     run(seconds, framesPerSecond, featuresAt, changesAt) {
       const series = [];

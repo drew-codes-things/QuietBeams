@@ -1,4 +1,4 @@
-import { LIMITS, MOTIONS, STYLES, clampStep, createScene, stepScene } from './engine.js';
+import { LIMITS, MOTIONS, STYLES, clampStep, createScene, setScreenAspects, stepScene } from './engine.js';
 import { PALETTES, PALETTE_LABELS, MOTION_LABELS, PRESETS, REDUCED_MOTION_PRESET_ID, STYLE_LABELS, RING_SHAPE_LABELS } from './presets.js';
 import { resizeKeepingPicture, trailAlpha } from './render.js';
 import { createRenderer } from './renderer.js';
@@ -139,6 +139,11 @@ function readFeatures(step) {
   return featureReader(step);
 }
 
+function trackScreenAspects() {
+  const recordCanvas = recording.recordCanvas();
+  setScreenAspects(scene, stage.width / stage.height, recordCanvas ? recordCanvas.width / recordCanvas.height : null);
+}
+
 function paintFrame(fadeAlpha) {
   renderer.paint(scene, fadeAlpha);
   recording.paint(scene, fadeAlpha);
@@ -150,6 +155,7 @@ export function advance(elapsedSeconds, features) {
   if (pendingSeconds + frameSeconds / 2 < MIN_PAINT_SECONDS) return;
   const step = clampStep(pendingSeconds);
   pendingSeconds = 0;
+  trackScreenAspects();
   stepScene(scene, currentLook(), step, features || readFeatures(step));
   paintFrame(trailAlpha(step));
 }
