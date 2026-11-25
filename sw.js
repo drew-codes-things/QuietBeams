@@ -1,4 +1,4 @@
-const RELEASE = '1.0.1';
+const RELEASE = '1.1.0';
 const CACHE_PREFIX = 'quiet-beams-';
 const CACHE_NAME = `${CACHE_PREFIX}${RELEASE}`;
 const ASSETS = [
@@ -7,6 +7,9 @@ const ASSETS = [
   './style.css',
   './manifest.webmanifest',
   './icon.svg',
+  './icon-192.png',
+  './icon-512.png',
+  './apple-touch-icon.png',
   './js/app.js',
   './js/engine.js',
   './js/presets.js',
@@ -14,7 +17,22 @@ const ASSETS = [
   './js/render.js',
   './js/audio.js',
   './js/ratelimit.js',
+  './js/audiocontext.js',
+  './js/audioinput.js',
+  './js/analysis.js',
+  './js/media.js',
+  './js/styles.js',
+  './js/renderer.js',
+  './js/fields.js',
+  './js/timers.js',
+  './js/recorder.js',
+  './js/recordui.js',
   './js/testhook.js',
+  './fonts/ibm-plex-sans-latin-400-normal.woff2',
+  './fonts/ibm-plex-sans-latin-500-normal.woff2',
+  './fonts/ibm-plex-sans-latin-600-normal.woff2',
+  './fonts/ibm-plex-mono-latin-400-normal.woff2',
+  './fonts/ibm-plex-mono-latin-500-normal.woff2',
 ];
 
 const cacheKeyFor = (request) => {

@@ -5,45 +5,135 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0b0f14">
-<meta name="description" content="Slow, gentle moving beams of light with calm presets. A comfort tool, not a treatment.">
+<meta name="description" content="Slow, gentle moving beams, ambient wallpapers and ring bars that can follow your music, with calm presets. A comfort tool, not a treatment.">
 <title>Quiet Beams</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Quiet Beams">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
 <div id="app" class="app">
-  <canvas id="stage" role="img" aria-label="Soft beams of coloured light moving slowly"></canvas>
+  <canvas id="stage" role="img" aria-label="Soft light moving slowly"></canvas>
   <header class="top">
     <h1>Quiet Beams</h1>
     <p class="safety" id="safety">Comfort tool, not a treatment. Nothing here flashes more than 3 times a second. Stop if you feel unwell.</p>
   </header>
+  <div id="recording-badge" class="recording-badge" hidden><span class="dot" aria-hidden="true"></span><span id="recording-time" role="timer">0:00</span></div>
+  <button type="button" id="exit-fill" class="exit-fill" hidden>Exit full screen</button>
+  <p id="fill-hint" class="fill-hint" role="status" hidden></p>
+  <p id="countdown" class="countdown" aria-live="assertive" hidden></p>
   <div id="controls" class="controls">
     <p id="preset-summary" class="summary" aria-live="polite"></p>
     <div id="presets" class="presets" role="group" aria-label="Presets"></div>
+    <div id="styles" class="presets styles" role="group" aria-label="Picture style"></div>
     <div class="actions">
       <button type="button" id="play-pause" aria-label="Pause">Pause</button>
       <button type="button" id="adjust-toggle" aria-expanded="false" aria-controls="adjust">Adjust</button>
-      <button type="button" id="fullscreen" aria-label="Enter fullscreen">Fullscreen</button>
+      <button type="button" id="calm-down" aria-label="Calm down now">Calm down</button>
+      <button type="button" id="record" aria-label="Record a clip">Record</button>
+      <button type="button" id="fullscreen" aria-label="Enter full screen">Full screen</button>
+      <button type="button" id="hide-everything" aria-label="Hide everything">Hide all</button>
       <button type="button" id="hide-controls" aria-label="Hide controls">Hide</button>
     </div>
     <section id="adjust" class="adjust" aria-label="Adjust" hidden>
-      <label for="speed">Speed <output id="speed-value" for="speed"></output></label>
-      <input type="range" id="speed">
-      <label for="brightness">Brightness <output id="brightness-value" for="brightness"></output></label>
-      <input type="range" id="brightness">
-      <label for="beams">Beams <output id="beams-value" for="beams"></output></label>
-      <input type="range" id="beams">
-      <label for="palette">Colours</label>
-      <select id="palette"></select>
-      <label for="motion">Motion</label>
-      <select id="motion"></select>
-      <label class="switch" for="sound"><input type="checkbox" id="sound"> Soft sound (off by default)</label>
+      <button type="button" id="adjust-close" class="sheet-close">Close</button>
+      <details class="group" open>
+        <summary>Look</summary>
+        <div id="group-look" class="fields"></div>
+      </details>
+      <details class="group">
+        <summary>Music and sound</summary>
+        <div class="fields">
+          <label for="source">Sound source</label>
+          <select id="source"></select>
+          <p id="source-help" class="note"></p>
+          <input type="file" id="music-file" accept="audio/*" hidden aria-label="Choose a music file">
+          <button type="button" id="source-start">Start this source</button>
+          <audio id="file-player" controls hidden></audio>
+          <p id="source-status" class="note" role="status"></p>
+          <label class="switch" for="include-mic"><input type="checkbox" id="include-mic"> Include the microphone in recordings</label>
+          <label class="switch" for="sound"><input type="checkbox" id="sound"> Soft built-in sound (off by default)</label>
+          <div id="group-sound" class="fields"></div>
+          <p class="note">Nothing you play, share or say is recorded, saved or uploaded. Sound is only analysed in this page to move the light.</p>
+        </div>
+      </details>
+      <details class="group">
+        <summary>Picture style options</summary>
+        <div class="fields">
+          <label for="ring-shape">Ring bars shape</label>
+          <select id="ring-shape"></select>
+          <div id="group-style" class="fields"></div>
+          <label class="switch" for="particles"><input type="checkbox" id="particles"> Faint drifting particles</label>
+          <label class="switch" for="auto-hide"><input type="checkbox" id="auto-hide"> Hide controls when the mouse is still</label>
+          <label for="background-file">Background picture (stays on this device)</label>
+          <input type="file" id="background-file" accept="image/*">
+          <label for="centre-file">Centre picture for the ring (stays on this device)</label>
+          <input type="file" id="centre-file" accept="image/*">
+          <button type="button" id="clear-images">Remove pictures</button>
+          <p id="image-status" class="note" role="status"></p>
+        </div>
+      </details>
+      <details class="group">
+        <summary>Calm helpers</summary>
+        <div class="fields">
+          <label class="switch" for="predictable"><input type="checkbox" id="predictable"> Predictable mode (no random drift, no colour change, no swell, no particles)</label>
+          <label class="switch" for="freeze-colours"><input type="checkbox" id="freeze-colours"> Freeze colours</label>
+        </div>
+      </details>
+      <details class="group">
+        <summary>Timers</summary>
+        <div class="fields">
+          <label for="session-minutes">Session timer (soft fade-out)</label>
+          <select id="session-minutes"></select>
+          <button type="button" id="focus-toggle" aria-pressed="false">Focus timer: 25 minutes, 5 minute break</button>
+          <p id="timer-status" class="note"></p>
+          <p id="timer-announce" class="visually-hidden" aria-live="polite"></p>
+        </div>
+      </details>
+      <details class="group">
+        <summary>My presets</summary>
+        <div class="fields">
+          <label for="custom-name">Name for the current settings</label>
+          <input type="text" id="custom-name" maxlength="24" autocomplete="off">
+          <button type="button" id="custom-save">Save as my preset</button>
+          <div id="custom-presets" class="presets" role="group" aria-label="My presets"></div>
+        </div>
+      </details>
+      <details class="group">
+        <summary>Record a clip</summary>
+        <div class="fields">
+          <label for="record-aspect">Shape</label>
+          <select id="record-aspect"></select>
+          <label for="record-length">Length</label>
+          <select id="record-length"></select>
+          <label class="switch" for="record-countdown"><input type="checkbox" id="record-countdown" checked> 3, 2, 1 countdown</label>
+          <label class="switch" for="record-watermark-on"><input type="checkbox" id="record-watermark-on"> Small watermark text</label>
+          <input type="text" id="record-watermark" maxlength="40" aria-label="Watermark text" autocomplete="off">
+          <p id="record-format" class="note"></p>
+          <p class="note">Recording happens in this page and the clip stays on your device. Nothing is uploaded. The controls are never in the clip.</p>
+        </div>
+      </details>
       <p class="keys">Keys: Space pause, F fullscreen, 1 to 6 presets, arrows speed and brightness, M sound, H hide controls.</p>
     </section>
   </div>
   <button type="button" id="show-controls" class="show-controls" aria-label="Show controls" hidden>Controls</button>
+  <div id="preview" class="preview" role="dialog" aria-label="Your clip" hidden>
+    <video id="preview-video" controls playsinline></video>
+    <p id="preview-note" class="note"></p>
+    <div class="actions">
+      <a id="preview-download" class="button" href="#" download>Download</a>
+      <button type="button" id="preview-share" hidden>Share</button>
+      <button type="button" id="preview-again">Record again</button>
+      <button type="button" id="preview-close">Close</button>
+    </div>
+  </div>
 </div>
 </body>
 </html>

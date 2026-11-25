@@ -1,54 +1,123 @@
-import { LIMITS, MOTIONS, clampStep, createScene, stepScene, buildFrame } from './engine.js';
-import { PALETTES, PALETTE_LABELS, MOTION_LABELS, PRESETS, REDUCED_MOTION_PRESET_ID } from './presets.js';
-import { drawFrame, resizeKeepingPicture, trailAlpha } from './render.js';
+import { LIMITS, MOTIONS, STYLES, clampStep, createScene, stepScene } from './engine.js';
+import { PALETTES, PALETTE_LABELS, MOTION_LABELS, PRESETS, REDUCED_MOTION_PRESET_ID, STYLE_LABELS, RING_SHAPE_LABELS } from './presets.js';
+import { resizeKeepingPicture, trailAlpha } from './render.js';
+import { createRenderer } from './renderer.js';
 import { createAudio } from './audio.js';
+import { existingAudioHub, getAudioHub, resumeAudioIfStopped, unlockAudio } from './audiocontext.js';
+import { createFeatureReader, describeDisplayAudioSupport } from './analysis.js';
+import { SOURCE_IDS, SOURCE_LABELS, SourceError, createAudioInput } from './audioinput.js';
+import { ImageError, decodeImageFile, prepareImage } from './media.js';
 import { createRateLimiter } from './ratelimit.js';
-import { findPreset, loadSettings, resolveLook, saveSettings, sanitizeSettings, settingsFromPreset } from './settings.js';
+import { createRecordingUi } from './recordui.js';
+import { FOCUS_BREAK_MINUTES, FOCUS_WORK_MINUTES, SESSION_CHOICES, focusPhase, formatClock, sessionFade } from './timers.js';
+import { addSelect, addSlider, formatValue } from './fields.js';
+import {
+  KEPT_ACROSS_PRESETS, addCustomPreset, findPreset, loadCustomPresets, loadSettings, resolveLook, saveCustomPresets, saveSettings, sanitizeSettings, settingsFromPreset,
+} from './settings.js';
 
-const MAX_PIXEL_RATIO = 1.5;
+const MAX_PIXEL_RATIO = 2;
+const LOW_POWER_PIXEL_RATIO = 1;
+const LOW_POWER_CORES = 4;
+const SLOW_FRAME_SECONDS = 0.02;
+const SLOW_FRAME_WINDOW_SECONDS = 3;
+const PHONE_AGENT = /android|iphone|ipad|ipod|mobile/i;
 const SPEED_KEY_STEP = LIMITS.speed.step;
 const BRIGHTNESS_KEY_STEP = LIMITS.brightness.step;
-const SLIDERS = ['speed', 'brightness', 'beams'];
+const SLIDER_GROUPS = Object.freeze({
+  'group-look': [
+    { key: 'speed', label: 'Speed' },
+    { key: 'brightness', label: 'Brightness' },
+    { key: 'beams', label: 'Beams' },
+    { key: 'reaction', label: 'Reaction strength (how much the music moves the light)' },
+    { key: 'warmth', label: 'Warmth (cool to warm)' },
+    { key: 'thickness', label: 'Beam thickness' },
+    { key: 'motionAmount', label: 'Motion amount' },
+    { key: 'dimness', label: 'Background dimness (1 is pure black)' },
+  ],
+  'group-sound': [{ key: 'volume', label: 'Sound volume limit' }],
+  'group-style': [
+    { key: 'ringBars', label: 'Ring bar count' },
+    { key: 'ringSmoothing', label: 'Ring smoothing' },
+    { key: 'ringGlow', label: 'Ring glow' },
+    { key: 'bgBlur', label: 'Background blur' },
+    { key: 'bgDim', label: 'Background dimming' },
+  ],
+});
+const SLIDER_KEYS = Object.values(SLIDER_GROUPS).flat().map((entry) => entry.key);
+const CHECKBOXES = Object.freeze({ predictable: 'predictable', freezeColours: 'freeze-colours', particles: 'particles', autoHide: 'auto-hide' });
 const PANEL_CHANGE_GAP_MS = 400;
 const PAUSE_CHANGE_GAP_MS = 400;
 const FULLSCREEN_CHANGE_GAP_MS = 400;
 const SOUND_KEY_GAP_MS = 400;
 const PRESET_KEY_GAP_MS = 250;
 const RESIZE_DEBOUNCE_MS = 150;
+const IMAGE_BLUR_DEBOUNCE_MS = 250;
 const MIN_PAINT_SECONDS = 0.0145;
+const IDLE_HIDE_MS = 4000;
+const FULLSCREEN_IDLE_MS = 3000;
+const FILL_HINT_MS = 9000;
+const EXIT_CONTROL_MS = 3000;
+const TIMER_TICK_MS = 1000;
 const REPEATABLE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+const CALM_DOWN_DIMNESS = 0.2;
 
 const byId = (id) => document.getElementById(id);
 const stage = byId('stage');
-const context = stage.getContext('2d');
+const appRoot = byId('app');
 const audio = createAudio();
+const audioInput = createAudioInput();
 const reducedMotionQuery = globalThis.matchMedia('(prefers-reduced-motion: reduce)');
+const media = { background: null, centre: null };
+const sourceBitmaps = { background: null };
 
 const savedSettings = loadSettings();
 let settings = savedSettings || settingsFromPreset(reducedMotionQuery.matches ? REDUCED_MOTION_PRESET_ID : undefined);
 settings.sound = false;
+let customPresets = loadCustomPresets();
+let activeCustomId = null;
 let paused = reducedMotionQuery.matches;
-let scene = createScene(PALETTES, resolveLook(settings));
 let lastTimestamp = null;
 let resizeTimer = null;
+let blurTimer = null;
+let idleTimer = null;
+let exitTimer = null;
 let lastFrameError = null;
 let pendingSeconds = 0;
+let lowPower = (navigator.hardwareConcurrency || LOW_POWER_CORES + 1) <= LOW_POWER_CORES;
+let slowSeconds = 0;
+let audioUnlocked = false;
+let sessionStartedAt = performance.now();
+let sessionFinished = false;
+let focusStartedAt = null;
+let lastFocusPhase = null;
+let featureReader = null;
+let featureReaderHub = null;
 const mayChangePanel = createRateLimiter(PANEL_CHANGE_GAP_MS);
 const mayChangePause = createRateLimiter(PAUSE_CHANGE_GAP_MS);
 const mayChangeFullscreen = createRateLimiter(FULLSCREEN_CHANGE_GAP_MS);
 const maySwitchSoundByKey = createRateLimiter(SOUND_KEY_GAP_MS);
 const maySwitchPresetByKey = createRateLimiter(PRESET_KEY_GAP_MS);
 
+const currentFade = () => sessionFade((performance.now() - sessionStartedAt) / 1000, sessionMinutes());
+const currentLook = () => ({ ...resolveLook(settings, { reducedMotion: reducedMotionQuery.matches, fade: currentFade() }), lowPower });
+let scene = createScene(PALETTES, currentLook());
+const renderer = createRenderer(stage, () => media);
+const recording = createRecordingUi({ byId, stage, getMedia: () => media, repaint: () => paintFrame(1) });
+
+function sessionMinutes() {
+  return Number(byId('session-minutes').value) || 0;
+}
+
 function persist() {
   saveSettings(settings);
 }
 
 function resizeStage() {
-  const ratio = Math.min(globalThis.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+  const ratio = Math.min(globalThis.devicePixelRatio || 1, lowPower ? LOW_POWER_PIXEL_RATIO : MAX_PIXEL_RATIO);
   const width = Math.max(1, Math.round(stage.clientWidth * ratio));
   const height = Math.max(1, Math.round(stage.clientHeight * ratio));
   if (width === stage.width && height === stage.height) return;
-  resizeKeepingPicture(stage, width, height);
+  renderer.resize(width, height);
   if (paused) paintFrame(1);
 }
 
@@ -57,16 +126,28 @@ function scheduleResize() {
   resizeTimer = globalThis.setTimeout(resizeStage, RESIZE_DEBOUNCE_MS);
 }
 
-function paintFrame(fadeAlpha) {
-  drawFrame(context, stage.width, stage.height, buildFrame(scene), fadeAlpha);
+function readFeatures(step) {
+  const hub = existingAudioHub();
+  if (!hub) return {};
+  if (featureReaderHub !== hub) {
+    featureReader = createFeatureReader(hub.analyser, hub.context.sampleRate);
+    featureReaderHub = hub;
+  }
+  return featureReader(step);
 }
 
-export function advance(elapsedSeconds) {
+function paintFrame(fadeAlpha) {
+  const look = currentLook();
+  renderer.paint(scene, look, fadeAlpha);
+  recording.paint(scene, look, fadeAlpha);
+}
+
+export function advance(elapsedSeconds, features) {
   pendingSeconds += clampStep(elapsedSeconds);
   if (pendingSeconds < MIN_PAINT_SECONDS) return;
   const step = clampStep(pendingSeconds);
   pendingSeconds = 0;
-  stepScene(scene, resolveLook(settings), step);
+  stepScene(scene, currentLook(), step, features || readFeatures(step));
   paintFrame(trailAlpha(step));
 }
 
@@ -76,11 +157,20 @@ function reportFrameFailure(error) {
   console.error('Frame failed, continuing with the next frame', error);
 }
 
+function watchFrameTime(elapsed) {
+  if (lowPower || elapsed === 0 || elapsed > SLOW_FRAME_SECONDS * 5) return;
+  slowSeconds = elapsed > SLOW_FRAME_SECONDS ? slowSeconds + elapsed : Math.max(0, slowSeconds - elapsed);
+  if (slowSeconds < SLOW_FRAME_WINDOW_SECONDS) return;
+  lowPower = true;
+  resizeStage();
+}
+
 function tick(timestamp) {
   globalThis.requestAnimationFrame(tick);
   const elapsed = lastTimestamp === null ? 0 : (timestamp - lastTimestamp) / 1000;
   lastTimestamp = timestamp;
-  if (paused) return;
+  if (paused || document.hidden) return;
+  watchFrameTime(elapsed);
   try {
     advance(elapsed);
   } catch (error) {
@@ -100,47 +190,91 @@ function renderPresetButtons() {
     button.addEventListener('click', () => choosePreset(preset.id));
     container.append(button);
   });
-}
-
-function fillSelect(select, labels, ids) {
-  ids.forEach((id) => {
-    const option = document.createElement('option');
-    option.value = id;
-    option.textContent = labels[id];
-    select.append(option);
+  const styles = byId('styles');
+  STYLES.forEach((id) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.style = id;
+    button.textContent = STYLE_LABELS[id];
+    button.setAttribute('aria-label', `${STYLE_LABELS[id]} picture style`);
+    button.setAttribute('aria-pressed', 'false');
+    button.addEventListener('click', () => changeStyle(id));
+    styles.append(button);
   });
 }
 
-function configureSliders() {
-  SLIDERS.forEach((key) => {
-    const input = byId(key);
-    input.min = LIMITS[key].min;
-    input.max = LIMITS[key].max;
-    input.step = LIMITS[key].step;
-    input.addEventListener('input', () => changeSetting(key, Number(input.value)));
+function renderCustomPresets() {
+  const container = byId('custom-presets');
+  container.replaceChildren();
+  customPresets.forEach((entry) => {
+    const row = document.createElement('span');
+    row.className = 'custom-row';
+    const apply = document.createElement('button');
+    apply.type = 'button';
+    apply.dataset.custom = entry.id;
+    apply.textContent = entry.name;
+    apply.setAttribute('aria-pressed', String(entry.id === activeCustomId));
+    apply.addEventListener('click', () => chooseCustomPreset(entry.id));
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', `Delete ${entry.name}`);
+    remove.addEventListener('click', () => deleteCustomPreset(entry.id));
+    row.append(apply, remove);
+    container.append(row);
   });
-  fillSelect(byId('palette'), PALETTE_LABELS, Object.keys(PALETTES));
-  fillSelect(byId('motion'), MOTION_LABELS, MOTIONS);
-  byId('palette').addEventListener('change', (event) => changeSetting('palette', event.target.value));
-  byId('motion').addEventListener('change', (event) => changeSetting('motion', event.target.value));
+}
+
+function configureFields() {
+  Object.entries(SLIDER_GROUPS).forEach(([containerId, entries]) => {
+    entries.forEach((entry) => addSlider(byId(containerId), entry, changeSetting));
+  });
+  const look = byId('group-look');
+  addSelect(look, { id: 'palette', label: 'Colours', labels: PALETTE_LABELS, ids: Object.keys(PALETTES) }, (value) => changeSetting('palette', value));
+  addSelect(look, { id: 'motion', label: 'Motion', labels: MOTION_LABELS, ids: MOTIONS }, (value) => changeSetting('motion', value));
+  const ring = byId('ring-shape');
+  Object.entries(RING_SHAPE_LABELS).forEach(([id, label]) => ring.append(new Option(label, id)));
+  ring.addEventListener('change', () => changeSetting('ringShape', ring.value));
+  Object.entries(CHECKBOXES).forEach(([key, id]) => byId(id).addEventListener('change', (event) => changeSetting(key, event.target.checked)));
   byId('sound').addEventListener('change', (event) => setSound(event.target.checked));
+  const sessionSelect = byId('session-minutes');
+  SESSION_CHOICES.forEach((minutes) => sessionSelect.append(new Option(minutes ? `${minutes} minutes` : 'Off', String(minutes))));
+  sessionSelect.addEventListener('change', restartSession);
+  const source = byId('source');
+  SOURCE_IDS.filter((id) => id !== 'display' || displayAudioOffered()).forEach((id) => source.append(new Option(SOURCE_LABELS[id], id)));
+  source.addEventListener('change', describeSource);
 }
 
 function syncControls() {
-  SLIDERS.forEach((key) => {
+  SLIDER_KEYS.forEach((key) => {
     byId(key).value = settings[key];
-    byId(`${key}-value`).textContent = Number(settings[key].toFixed(2));
+    byId(`${key}-value`).textContent = formatValue(settings[key]);
   });
+  Object.entries(CHECKBOXES).forEach(([key, id]) => { byId(id).checked = settings[key]; });
   byId('palette').value = settings.palette;
   byId('motion').value = settings.motion;
+  byId('ring-shape').value = settings.ringShape;
   byId('sound').checked = settings.sound;
   document.querySelectorAll('#presets button').forEach((button) => {
-    button.setAttribute('aria-pressed', String(button.dataset.preset === settings.preset));
+    button.setAttribute('aria-pressed', String(!activeCustomId && button.dataset.preset === settings.preset));
+  });
+  document.querySelectorAll('#styles button').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.style === settings.style));
+  });
+  document.querySelectorAll('#custom-presets [data-custom]').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.custom === activeCustomId));
   });
   byId('preset-summary').textContent = findPreset(settings.preset).summary;
   const playButton = byId('play-pause');
   playButton.textContent = paused ? 'Play' : 'Pause';
   playButton.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+  audio.setVolume(settings.volume);
+}
+
+function unlockAudioOnFirstTap() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  unlockAudio();
 }
 
 function syncSound() {
@@ -150,16 +284,66 @@ function syncSound() {
 }
 
 function choosePreset(id) {
-  settings = settingsFromPreset(id, settings.sound);
+  const kept = Object.fromEntries(KEPT_ACROSS_PRESETS.map((key) => [key, settings[key]]));
+  activeCustomId = null;
+  settings = { ...settingsFromPreset(id, settings.sound), ...kept };
   persist();
   syncControls();
   syncSound();
 }
 
+function chooseCustomPreset(id) {
+  const entry = customPresets.find((candidate) => candidate.id === id);
+  if (!entry) return;
+  activeCustomId = id;
+  settings = { ...entry.settings, sound: settings.sound };
+  persist();
+  syncControls();
+  syncSound();
+}
+
+function saveCustomPreset() {
+  const name = byId('custom-name').value;
+  customPresets = addCustomPreset(customPresets, name, settings);
+  activeCustomId = customPresets[customPresets.length - 1].id;
+  saveCustomPresets(customPresets);
+  byId('custom-name').value = '';
+  renderCustomPresets();
+  syncControls();
+}
+
+function deleteCustomPreset(id) {
+  customPresets = customPresets.filter((entry) => entry.id !== id);
+  if (activeCustomId === id) activeCustomId = null;
+  saveCustomPresets(customPresets);
+  renderCustomPresets();
+  syncControls();
+}
+
 function changeSetting(key, value) {
+  activeCustomId = null;
   settings = sanitizeSettings({ ...settings, [key]: value });
   persist();
   syncControls();
+  if (key === 'bgBlur') scheduleImageBlur();
+}
+
+function changeStyle(style) {
+  activeCustomId = null;
+  settings = sanitizeSettings({ ...settings, style, autoHide: style === 'ambient' });
+  persist();
+  syncControls();
+  showControlsBriefly();
+}
+
+function calmDown() {
+  const gentle = settingsFromPreset('calm', settings.sound);
+  const kept = Object.fromEntries(KEPT_ACROSS_PRESETS.map((key) => [key, settings[key]]));
+  activeCustomId = null;
+  settings = sanitizeSettings({ ...gentle, ...kept, reaction: 0, dimness: CALM_DOWN_DIMNESS, predictable: true, particles: false });
+  persist();
+  syncControls();
+  syncSound();
 }
 
 function setSound(enabled) {
@@ -173,29 +357,86 @@ function togglePause() {
   if (!mayChangePause()) return;
   paused = !paused;
   lastTimestamp = null;
+  if (!paused && sessionFinished) restartSession();
   syncControls();
   syncSound();
 }
 
+const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+const canRequestFullscreen = () => Boolean(appRoot.requestFullscreen || appRoot.webkitRequestFullscreen);
+const isFilledWindow = () => appRoot.classList.contains('filled');
+const isFullView = () => Boolean(fullscreenElement()) || isFilledWindow();
+
+function requestElementFullscreen() {
+  return appRoot.requestFullscreen ? appRoot.requestFullscreen() : appRoot.webkitRequestFullscreen();
+}
+
+function exitElementFullscreen() {
+  return document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen();
+}
+
+function setFilledWindow(filled) {
+  appRoot.classList.toggle('filled', filled);
+  byId('exit-fill').hidden = true;
+  const hint = byId('fill-hint');
+  hint.hidden = !filled;
+  hint.textContent = 'Full screen is not available in this browser, so the picture now fills the window. Tap the picture to show the exit button. For true full screen, use Share, then Add to Home Screen, and open Quiet Beams from there.';
+  if (filled) globalThis.setTimeout(() => { hint.hidden = true; }, FILL_HINT_MS);
+  syncFullscreenLabel();
+}
+
 function toggleFullscreen() {
   if (!mayChangeFullscreen()) return;
-  const app = byId('app');
-  const change = document.fullscreenElement ? document.exitFullscreen() : app.requestFullscreen?.();
-  change?.catch((error) => console.warn('Fullscreen change was refused', error));
+  if (isFilledWindow()) {
+    setFilledWindow(false);
+    return;
+  }
+  if (fullscreenElement()) {
+    exitElementFullscreen()?.catch((error) => console.warn('Fullscreen change was refused', error));
+    return;
+  }
+  if (!canRequestFullscreen()) {
+    setFilledWindow(true);
+    return;
+  }
+  requestElementFullscreen()?.then(lockOrientation).catch((error) => console.warn('Fullscreen change was refused', error));
+}
+
+function lockOrientation() {
+  const orientation = globalThis.screen?.orientation;
+  if (!orientation?.lock) return;
+  orientation.lock(orientation.type.split('-')[0]).catch((error) => console.debug('Orientation lock is not available', error));
 }
 
 function syncFullscreenLabel() {
-  const label = document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen';
-  byId('fullscreen').setAttribute('aria-label', label);
-  byId('fullscreen').textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
+  const full = isFullView();
+  byId('fullscreen').setAttribute('aria-label', full ? 'Exit full screen' : 'Enter full screen');
+  byId('fullscreen').textContent = full ? 'Exit full screen' : 'Full screen';
+  if (!full) byId('exit-fill').hidden = true;
+  showControlsBriefly();
+}
+
+function showExitControl() {
+  if (!isFullView()) return;
+  const button = byId('exit-fill');
+  button.hidden = false;
+  globalThis.clearTimeout(exitTimer);
+  exitTimer = globalThis.setTimeout(() => { button.hidden = true; }, EXIT_CONTROL_MS);
 }
 
 function setControlsHidden(hidden) {
   if (byId('controls').hidden === hidden || !mayChangePanel()) return;
   byId('controls').hidden = hidden;
   byId('show-controls').hidden = !hidden;
+  if (!hidden) appRoot.classList.remove('bare');
   if (hidden) byId('show-controls').focus();
   else byId('play-pause').focus();
+}
+
+function hideEverything() {
+  if (byId('controls').hidden) return;
+  appRoot.classList.add('bare');
+  setControlsHidden(true);
 }
 
 function toggleAdjust() {
@@ -206,8 +447,134 @@ function toggleAdjust() {
   byId('adjust-toggle').setAttribute('aria-expanded', String(open));
 }
 
+function showControlsBriefly() {
+  appRoot.classList.remove('idle');
+  globalThis.clearTimeout(idleTimer);
+  if (!settings.autoHide && !fullscreenElement()) return;
+  idleTimer = globalThis.setTimeout(() => appRoot.classList.add('idle'), fullscreenElement() ? FULLSCREEN_IDLE_MS : IDLE_HIDE_MS);
+}
+
 function nudge(key, direction, step) {
   changeSetting(key, settings[key] + direction * step);
+}
+
+function displayAudioOffered() {
+  const phone = PHONE_AGENT.test(navigator.userAgent);
+  return !phone && Boolean(navigator.mediaDevices?.getDisplayMedia);
+}
+
+function describeSource() {
+  const kind = byId('source').value;
+  const support = describeDisplayAudioSupport(navigator.userAgent, navigator.userAgentData?.platform || navigator.platform || '');
+  const notes = {
+    builtin: 'The beams follow the built-in calm sound when it is on. Turn off the other sources by choosing this.',
+    mic: 'The beams follow your microphone. Nothing is recorded or sent anywhere. Needs your permission.',
+    display: support.text,
+    file: 'Pick a music file from this device. It plays here in the page and is never uploaded.',
+  };
+  byId('source-help').textContent = notes[kind];
+  byId('music-file').hidden = kind !== 'file';
+  byId('file-player').hidden = kind !== 'file' || audioInput.activeKind() !== 'file';
+  byId('source-start').hidden = kind === 'builtin' || kind === 'file';
+  byId('source-start').textContent = kind === 'mic' ? 'Start the microphone' : 'Choose a tab, window or screen to listen to';
+}
+
+function reportSource(message) {
+  byId('source-status').textContent = message;
+}
+
+async function startSource(runner, successMessage) {
+  try {
+    await runner();
+    reportSource(successMessage);
+  } catch (error) {
+    reportSource(error instanceof SourceError ? error.message : `Could not start that source (${error.message}).`);
+    byId('source').value = 'builtin';
+    describeSource();
+  }
+  describeSource();
+}
+
+async function chooseSource() {
+  const kind = byId('source').value;
+  if (kind === 'builtin') {
+    audioInput.stop();
+    reportSource('Using the built-in sound only.');
+    describeSource();
+    return;
+  }
+  if (kind === 'mic') await startSource(() => audioInput.startMic({ includeInRecording: byId('include-mic').checked }), 'Listening to the microphone.');
+  if (kind === 'display') await startSource(() => audioInput.startDisplay(), 'Listening to the shared sound. The shared picture was discarded.');
+}
+
+async function chooseMusicFile() {
+  const [file] = byId('music-file').files;
+  await startSource(() => audioInput.startFile(file, byId('file-player')), file ? `Playing ${file.name}` : '');
+}
+
+async function loadPicture(kind, file) {
+  try {
+    const bitmap = await decodeImageFile(file);
+    if (kind === 'background') {
+      sourceBitmaps.background = bitmap;
+      media.background = prepareImage(bitmap, settings.bgBlur);
+    } else {
+      media.centre = prepareImage(bitmap, 0);
+    }
+    byId('image-status').textContent = 'Picture loaded. It stays on this device.';
+    if (paused) paintFrame(1);
+  } catch (error) {
+    byId('image-status').textContent = error instanceof ImageError ? error.message : `The picture could not be used (${error.message}).`;
+  }
+}
+
+function scheduleImageBlur() {
+  globalThis.clearTimeout(blurTimer);
+  blurTimer = globalThis.setTimeout(() => {
+    if (sourceBitmaps.background) media.background = prepareImage(sourceBitmaps.background, settings.bgBlur);
+  }, IMAGE_BLUR_DEBOUNCE_MS);
+}
+
+function clearPictures() {
+  media.background = null;
+  media.centre = null;
+  sourceBitmaps.background = null;
+  byId('background-file').value = '';
+  byId('centre-file').value = '';
+  byId('image-status').textContent = 'Pictures removed.';
+}
+
+function restartSession() {
+  sessionStartedAt = performance.now();
+  sessionFinished = false;
+}
+
+function toggleFocusTimer() {
+  const button = byId('focus-toggle');
+  const running = focusStartedAt === null;
+  focusStartedAt = running ? performance.now() : null;
+  lastFocusPhase = null;
+  button.setAttribute('aria-pressed', String(running));
+  if (!running) byId('timer-status').textContent = '';
+}
+
+function updateTimers() {
+  if (sessionMinutes() && !sessionFinished && currentFade() === 0) {
+    sessionFinished = true;
+    paused = true;
+    syncControls();
+    syncSound();
+    byId('timer-status').textContent = 'Session finished. Press Play to start another.';
+  }
+  if (focusStartedAt === null) return;
+  const state = focusPhase((performance.now() - focusStartedAt) / 1000, FOCUS_WORK_MINUTES, FOCUS_BREAK_MINUTES);
+  const label = state.phase === 'work' ? 'Focus time' : 'Break time';
+  byId('timer-status').textContent = `${label}, ${formatClock(state.secondsLeft)} left`;
+  const key = `${state.cycle}:${state.phase}`;
+  if (key === lastFocusPhase) return;
+  lastFocusPhase = key;
+  byId('timer-announce').textContent = state.phase === 'work' ? 'Focus time has started.' : 'Time for a gentle break.';
+  if (settings.sound || audioInput.activeKind() !== 'builtin') audio.chime();
 }
 
 const KEY_ACTIONS = {
@@ -248,20 +615,51 @@ function registerOfflineSupport() {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-function start() {
-  renderPresetButtons();
-  configureSliders();
-  syncControls();
-  resizeStage();
+function wireControls() {
   byId('play-pause').addEventListener('click', togglePause);
   byId('adjust-toggle').addEventListener('click', toggleAdjust);
+  byId('adjust-close').addEventListener('click', toggleAdjust);
+  ['pointerdown', 'touchend', 'click', 'keydown'].forEach((name) => document.addEventListener(name, unlockAudioOnFirstTap, { capture: true, passive: true }));
   byId('fullscreen').addEventListener('click', toggleFullscreen);
   byId('hide-controls').addEventListener('click', () => setControlsHidden(true));
+  byId('hide-everything').addEventListener('click', hideEverything);
   byId('show-controls').addEventListener('click', () => setControlsHidden(false));
+  byId('exit-fill').addEventListener('click', toggleFullscreen);
+  stage.addEventListener('dblclick', toggleFullscreen);
+  stage.addEventListener('click', showExitControl);
+  byId('calm-down').addEventListener('click', calmDown);
+  byId('record').addEventListener('click', recording.toggle);
+  byId('source-start').addEventListener('click', chooseSource);
+  byId('source').addEventListener('change', () => { if (byId('source').value === 'builtin') chooseSource(); });
+  byId('music-file').addEventListener('change', chooseMusicFile);
+  byId('include-mic').addEventListener('change', (event) => audioInput.setIncludeMic(event.target.checked));
+  byId('background-file').addEventListener('change', (event) => loadPicture('background', event.target.files[0]));
+  byId('centre-file').addEventListener('change', (event) => loadPicture('centre', event.target.files[0]));
+  byId('clear-images').addEventListener('click', clearPictures);
+  byId('focus-toggle').addEventListener('click', toggleFocusTimer);
+  byId('custom-save').addEventListener('click', saveCustomPreset);
+  audioInput.setEndedHandler((message) => {
+    reportSource(message);
+    byId('source').value = 'builtin';
+    describeSource();
+  });
+  ['pointermove', 'pointerdown', 'keydown', 'touchstart'].forEach((name) => document.addEventListener(name, showControlsBriefly, { passive: true }));
+}
+
+function start() {
+  renderPresetButtons();
+  configureFields();
+  renderCustomPresets();
+  describeSource();
+  syncControls();
+  resizeStage();
+  wireControls();
   document.addEventListener('keydown', handleKey);
   document.addEventListener('fullscreenchange', syncFullscreenLabel);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenLabel);
   document.addEventListener('visibilitychange', () => {
     lastTimestamp = null;
+    if (!document.hidden) resumeAudioIfStopped();
     syncSound();
   });
   globalThis.addEventListener('resize', scheduleResize);
@@ -271,20 +669,24 @@ function start() {
     syncControls();
     syncSound();
   });
+  globalThis.setInterval(updateTimers, TIMER_TICK_MS);
   registerOfflineSupport();
   globalThis.requestAnimationFrame(tick);
   if (new URLSearchParams(globalThis.location.search).has('test')) {
-    import('./testhook.js').then((hook) => hook.installTestHook({ stage, context, advance, getScene: () => scene, applySettings, setPaused, resetScene }));
+    import('./testhook.js').then((hook) => hook.installTestHook({
+      stage, advance, applySettings, setPaused, resetScene, getScene: () => scene, recordCanvas: () => recording.recordCanvas(), getAudioHub,
+    }));
   }
 }
 
 function applySettings(raw) {
   settings = sanitizeSettings(raw);
+  activeCustomId = null;
   syncControls();
 }
 
 function resetScene() {
-  scene = createScene(PALETTES, resolveLook(settings));
+  scene = createScene(PALETTES, currentLook());
   pendingSeconds = 0;
 }
 
