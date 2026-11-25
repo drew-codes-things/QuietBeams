@@ -23,6 +23,7 @@ const LOAD_SAMPLE_MS = 1500;
 const LOAD_STEP_LIMIT = 0.05;
 const LOAD_OVERSHOOT_LIMIT = 0.02;
 const STEADY_FRAMES = 20;
+const MISSING_HOOK_WAIT_MS = 1200;
 
 const LOAD_SAMPLER = `(() => {
   globalThis.loadMeans = [];
@@ -214,6 +215,17 @@ await check('the first frames after a page load rise smoothly and never flash gr
   assert.ok(biggestStep <= LOAD_STEP_LIMIT, `mean luminance stepped by ${biggestStep.toFixed(3)} between two frames while loading`);
   assert.ok(Math.max(...means) <= steady + LOAD_OVERSHOOT_LIMIT, `mean luminance reached ${Math.max(...means).toFixed(3)} while loading, steady ${steady.toFixed(3)}`);
   return `first ${means[0].toFixed(3)}, highest ${Math.max(...means).toFixed(3)}, steady ${steady.toFixed(3)}, ${means.length} frames`;
+});
+
+await check('asking for the test hook on a copy without it does not throw', async () => {
+  await send('Network.enable');
+  await send('Network.setBlockedURLs', { urls: ['*testhook.js'] });
+  const before = browser.problems.length;
+  await send('Page.navigate', { url: `http://127.0.0.1:${WEB_PORT}/index.html?test=1` });
+  await sleep(MISSING_HOOK_WAIT_MS);
+  await send('Network.setBlockedURLs', { urls: [] });
+  const newProblems = browser.problems.slice(before).filter((problem) => !/Failed to load resource/.test(problem));
+  assert.deepEqual(newProblems, []);
 });
 
 const copyOfApp = makeScratchDirectory('quiet-beams-sw-');

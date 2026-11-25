@@ -706,7 +706,7 @@ function start() {
   if (new URLSearchParams(globalThis.location.search).has('test')) {
     import('./testhook.js').then((hook) => hook.installTestHook({
       stage, advance, applySettings, setPaused, setLowPower, resetScene, getScene: () => scene, recordCanvas: () => recording.recordCanvas(), getAudioHub,
-    }));
+    })).catch((error) => console.warn('The test hook is not available on this copy', error));
   }
 }
 
