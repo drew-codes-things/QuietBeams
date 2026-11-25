@@ -267,9 +267,11 @@ async function main() {
     const held = await evaluate('fullscreenCalls');
     assert.equal(held, 1, `${held} fullscreen requests while F was held`);
     await sleep(PANEL_SETTLE_MS);
+    const tapStarted = Date.now();
     await tapKey('f', 'KeyF', 70, 20, 40);
+    const tapElapsedMs = Date.now() - tapStarted;
     const tapped = await evaluate('fullscreenCalls');
-    assert.ok(tapped <= 1 + Math.ceil((20 * 40) / PANEL_MIN_GAP_MS), `${tapped} requests from 20 taps in 800 ms`);
+    assert.ok(tapped <= 1 + Math.ceil(tapElapsedMs / PANEL_MIN_GAP_MS), `${tapped} requests from 20 taps in ${tapElapsedMs} ms`);
     await open(DESKTOP);
     await evaluate("globalThis.unhandled = 0; addEventListener('unhandledrejection', () => { unhandled += 1; }); Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => document.body }); document.exitFullscreen = () => Promise.reject(new Error('refused')); true");
     await tapKey('f', 'KeyF', 70, 1, 300);
