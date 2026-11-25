@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { LIMITS } from '../js/engine.js';
 import { settingsFromPreset } from '../js/settings.js';
 import { MAX_FLASHES_PER_SECOND } from './flashcounter.mjs';
-import { DESKTOP, launchChrome } from './chrome.mjs';
+import { DESKTOP, launchChrome, withTimeout, CHECK_TIMEOUT_MS, makeScratchDirectory } from './chrome.mjs';
 import { PIXEL_PROBE } from './pixelprobe.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,11 +28,13 @@ let failures = 0;
 async function check(name, run) {
   if (process.env.ONLY && !name.startsWith('baseline') && !name.includes(process.env.ONLY)) return;
   try {
-    const detail = await run();
+    const detail = await withTimeout(Promise.resolve().then(run), CHECK_TIMEOUT_MS, name);
     results.push(`ok   ${name}${detail ? `  ${detail}` : ''}`);
+    console.log(results[results.length - 1]);
   } catch (error) {
     failures += 1;
     results.push(`FAIL ${name}\n     ${error.message}`);
+    console.log(results[results.length - 1]);
   }
 }
 
@@ -171,8 +172,11 @@ await check('a resize repaints at the steady brightness, not dimmer', async () =
   return `${before.toFixed(4)} then ${after.toFixed(4)}`;
 });
 
-const copyOfApp = mkdtempSync(join(tmpdir(), 'quiet-beams-sw-'));
-for (const entry of ['index.html', 'style.css', 'sw.js', 'manifest.webmanifest', 'icon.svg', 'js']) cpSync(join(root, entry), join(copyOfApp, entry), { recursive: true });
+const copyOfApp = makeScratchDirectory('quiet-beams-sw-');
+for (const entry of readFileSync(join(root, 'deploy/files.txt'), 'utf8').split('\n').filter(Boolean)) {
+  mkdirSync(dirname(join(copyOfApp, entry)), { recursive: true });
+  cpSync(join(root, entry), join(copyOfApp, entry));
+}
 const secondBrowser = await launchChrome(copyOfApp, 8768, 9336);
 
 await check('a returning user gets a fixed file and old caches are deleted', async () => {
@@ -204,6 +208,5 @@ await check('a returning user gets a fixed file and old caches are deleted', asy
 
 secondBrowser.close();
 browser.close();
-console.log(results.join('\n'));
 console.log(`\n${results.length - failures} passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

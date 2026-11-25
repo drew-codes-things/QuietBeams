@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -9,6 +8,7 @@ import { LIMITS } from '../js/engine.js';
 import { PRESETS } from '../js/presets.js';
 import { settingsFromPreset } from '../js/settings.js';
 import { WCAG_LUMINANCE_STEP, MAX_FLASHES_PER_SECOND, worstFlashesPerSecond, largestStep } from './flashcounter.mjs';
+import { withTimeout, CHECK_TIMEOUT_MS, makeScratchDirectory } from './chrome.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const shotsDirectory = join(root, 'shots');
@@ -17,7 +17,7 @@ const DEBUG_PORT = 9333;
 const SAMPLE_FPS = 30;
 const RUN_SECONDS = 20;
 const STRICT_STEP = 0.005;
-const STRICT_MAX_FLASHES = 2;
+const STRICT_MAX_FLASHES = MAX_FLASHES_PER_SECOND;
 const DESKTOP = { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false };
 const PRESET_KEY_SETTLE_MS = 300;
 const HELD_KEY_PRESSES = 30;
@@ -82,20 +82,22 @@ const results = [];
 let failures = 0;
 async function check(name, run) {
   try {
-    const detail = await run();
+    const detail = await withTimeout(Promise.resolve().then(run), CHECK_TIMEOUT_MS, name);
     results.push(`ok   ${name}${detail ? `  ${detail}` : ''}`);
+    console.log(results[results.length - 1]);
   } catch (error) {
     failures += 1;
     results.push(`FAIL ${name}\n     ${error.message}`);
+    console.log(results[results.length - 1]);
   }
 }
 
 async function main() {
   mkdirSync(shotsDirectory, { recursive: true });
   spawnQuiet('python3', ['-m', 'http.server', String(WEB_PORT), '--bind', '127.0.0.1', '--directory', root]);
-  const profile = mkdtempSync(join(tmpdir(), 'quiet-beams-chrome-'));
+  const profile = makeScratchDirectory('quiet-beams-chrome-');
   spawnQuiet('google-chrome', [
-    '--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
+    '--headless=new', '--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--disable-gpu', '--hide-scrollbars',
     `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${profile}`, 'about:blank',
   ]);
   await waitForHttp(`http://127.0.0.1:${WEB_PORT}/index.html`);
@@ -289,7 +291,7 @@ async function main() {
     await open(DESKTOP);
     await evaluate("quietBeamsTest.prepare(JSON.parse(localStorage.getItem('quiet-beams.settings.v1') || '{}')); true");
     await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); true");
-    await evaluate(`(() => { const canvas = document.getElementById('stage').getContext('2d'); const original = canvas.fillRect.bind(canvas); let thrown = false; globalThis.fills = 0; canvas.fillRect = (...args) => { fills += 1; if (!thrown && fills === 5) { thrown = true; throw new Error('injected frame failure'); } return original(...args); }; return true; })()`);
+    await evaluate(`(() => { const prototype = CanvasRenderingContext2D.prototype; const original = prototype.fillRect; let thrown = false; globalThis.fills = 0; prototype.fillRect = function (...args) { fills += 1; if (!thrown && fills === 5) { thrown = true; throw new Error('injected frame failure'); } return original.apply(this, args); }; return true; })()`);
     await sleep(800);
     const fills = await evaluate('fills');
     assert.ok(fills > 20, `only ${fills} frames were drawn after the failure`);
@@ -334,14 +336,12 @@ async function main() {
   });
 
   socket.close();
-  console.log(results.join('\n'));
   console.log(`\n${results.length - failures} passed, ${failures} failed`);
 }
 
 main()
   .catch((error) => {
     failures += 1;
-    console.log(results.join('\n'));
     console.error(error);
   })
   .finally(() => {

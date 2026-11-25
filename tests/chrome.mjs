@@ -1,8 +1,36 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+
+const scratchDirectories = new Set();
+const spawnedProcesses = new Set();
+const cleanUp = () => {
+  spawnedProcesses.forEach((child) => child.kill('SIGKILL'));
+  spawnedProcesses.clear();
+  for (const directory of scratchDirectories) rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  scratchDirectories.clear();
+};
+process.once('exit', cleanUp);
+['SIGTERM', 'SIGINT', 'SIGHUP'].forEach((signal) => process.once(signal, () => process.exit(1)));
+
+export function makeScratchDirectory(prefix) {
+  const directory = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirectories.add(directory);
+  return directory;
+}
+
+export const COMMAND_TIMEOUT_MS = 90000;
+export const CHECK_TIMEOUT_MS = 240000;
+
+export function withTimeout(promise, milliseconds, label) {
+  let timer;
+  const expiry = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} took longer than ${milliseconds} ms`)), milliseconds);
+  });
+  return Promise.race([promise, expiry]).finally(() => clearTimeout(timer));
+}
 
 export const DESKTOP = { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false };
 
@@ -11,12 +39,13 @@ export async function launchChrome(root, webPort, debugPort) {
   const run = (command, args) => {
     const child = spawn(command, args, { stdio: 'ignore' });
     children.push(child);
+    spawnedProcesses.add(child);
     return child;
   };
   run('python3', ['-m', 'http.server', String(webPort), '--bind', '127.0.0.1', '--directory', root]);
-  const profile = mkdtempSync(join(tmpdir(), 'quiet-beams-chrome-'));
+  const profile = makeScratchDirectory('quiet-beams-chrome-');
   run('google-chrome', [
-    '--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
+    '--headless=new', '--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--disable-gpu', '--hide-scrollbars',
     `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, 'about:blank',
   ]);
   const waitFor = async (url) => {
@@ -54,12 +83,12 @@ export async function launchChrome(root, webPort, debugPort) {
       problems.push(message.params.args.map((arg) => arg.value ?? arg.description).join(' '));
     }
   });
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
+  const send = (method, params = {}) => withTimeout(new Promise((resolve, reject) => {
     const id = nextId;
     nextId += 1;
     pending.set(id, { resolve, reject });
     socket.send(JSON.stringify({ id, method, params }));
-  });
+  }), COMMAND_TIMEOUT_MS, `browser command ${method}`);
   await send('Runtime.enable');
   await send('Page.enable');
   const evaluate = async (expression) => {

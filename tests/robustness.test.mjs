@@ -275,13 +275,12 @@ function fakeAudioContext() {
 
 await check('audio fades never read gain.value mid ramp and never cancel the ramp', () => {
   const { FakeContext, log } = fakeAudioContext();
-  globalThis.AudioContext = FakeContext;
-  const audio = createAudio();
+  const context = new FakeContext();
+  const audio = createAudio(() => ({ context, master: context.createGain() }));
   audio.play('pad');
   audio.play('noise');
   audio.stop();
   audio.stop();
-  delete globalThis.AudioContext;
   assert.equal(log.gainReads, 0);
   assert.equal(log.cancels, 0);
   assert.ok(log.targets.some((target) => target.value === 0), 'no fade to silence was scheduled');
@@ -290,12 +289,11 @@ await check('audio fades never read gain.value mid ramp and never cancel the ram
 
 await check('asking for the sound that is already playing does not restart it', () => {
   const { FakeContext, log } = fakeAudioContext();
-  globalThis.AudioContext = FakeContext;
-  const audio = createAudio();
+  const context = new FakeContext();
+  const audio = createAudio(() => ({ context, master: context.createGain() }));
   audio.play('pad');
   const targetsAfterFirst = log.targets.length;
   audio.play('pad');
-  delete globalThis.AudioContext;
   assert.equal(log.targets.length, targetsAfterFirst);
 });
 

@@ -1,0 +1,339 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { LIMITS, STYLES, createScene, stepScene, buildFrame, estimateLuminance, effectiveBrightness } from '../js/engine.js';
+import { PALETTES, PRESETS } from '../js/presets.js';
+import { resolveLook, sanitizeSettings, settingsFromPreset, addCustomPreset, sanitizeCustomPresets, MAX_CUSTOM_PRESETS } from '../js/settings.js';
+import { createFeatureReader, describeDisplayAudioSupport, resampleSpectrum } from '../js/analysis.js';
+import { SourceError, createAudioInput } from '../js/audioinput.js';
+import { ASPECTS, cleanWatermark, pickFormat, targetSize } from '../js/recorder.js';
+import { SESSION_FADE_SECONDS, focusPhase, formatClock, sessionFade } from '../js/timers.js';
+import { ringAmplitudes } from '../js/styles.js';
+import { imageAlpha } from '../js/media.js';
+import { WCAG_LUMINANCE_STEP, MAX_FLASHES_PER_SECOND, worstFlashesPerSecond } from './flashcounter.mjs';
+import { burstFeatures, kickFeatures } from './signals.mjs';
+
+const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const FRAMES_PER_SECOND = 60;
+const SETTLE_SECONDS = 4;
+const MEASURE_SECONDS = 30;
+const STRICT_STEP = 0.005;
+const STRICT_MAX_FLASHES = 2;
+const results = [];
+let failures = 0;
+
+async function check(name, run) {
+  try {
+    await run();
+    results.push(`ok   ${name}`);
+  } catch (error) {
+    failures += 1;
+    results.push(`FAIL ${name}\n     ${error.message}`);
+  }
+}
+
+function seededRandom(seed) {
+  let state = seed;
+  return () => {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    return state / 4294967296;
+  };
+}
+
+function simulate(settings, featuresAt) {
+  const look = resolveLook(settings);
+  const scene = createScene(PALETTES, look);
+  const dt = 1 / FRAMES_PER_SECOND;
+  const series = [];
+  let highestBrightness = 0;
+  let highestIntensity = 0;
+  const total = (SETTLE_SECONDS + MEASURE_SECONDS) * FRAMES_PER_SECOND;
+  for (let index = 0; index < total; index += 1) {
+    stepScene(scene, look, dt, featuresAt(index * dt));
+    const frame = buildFrame(scene);
+    highestBrightness = Math.max(highestBrightness, effectiveBrightness(scene));
+    highestIntensity = Math.max(highestIntensity, ...frame.beams.map((beam) => beam.intensity));
+    if (index >= SETTLE_SECONDS * FRAMES_PER_SECOND) series.push(estimateLuminance(frame));
+  }
+  return { series, highestBrightness, highestIntensity, scene };
+}
+
+const signals = {
+  'a 120 BPM kick drum': kickFeatures,
+  'white noise bursts at 8 Hz': (seconds) => burstFeatures(seconds, seededRandom(Math.floor(seconds * 1000) + 1)),
+};
+
+for (const [signalName, featuresAt] of Object.entries(signals)) {
+  for (const style of STYLES) {
+    for (const preset of PRESETS) {
+      for (const strength of [preset.reaction, 1]) {
+        await check(`${signalName}, ${style}, ${preset.id}, reaction ${strength}: under 3 flashes per second and inside the brightness caps`, () => {
+          const settings = { ...settingsFromPreset(preset.id), style, reaction: strength };
+          const { series, highestBrightness, highestIntensity } = simulate(settings, featuresAt);
+          const wcag = worstFlashesPerSecond(series, FRAMES_PER_SECOND, WCAG_LUMINANCE_STEP);
+          const strict = worstFlashesPerSecond(series, FRAMES_PER_SECOND, STRICT_STEP);
+          assert.ok(wcag <= MAX_FLASHES_PER_SECOND, `${wcag} flashes per second at the WCAG step`);
+          assert.ok(strict <= STRICT_MAX_FLASHES, `${strict} flashes per second at the strict step`);
+          assert.ok(highestBrightness <= LIMITS.brightness.max + 1e-9, `brightness ${highestBrightness}`);
+          assert.ok(highestIntensity <= LIMITS.brightness.max + 1e-9, `beam intensity ${highestIntensity}`);
+        });
+      }
+    }
+  }
+}
+
+await check('the reaction at full strength raises brightness by at most 20 percent and speed by at most 30 percent', () => {
+  const look = resolveLook({ ...settingsFromPreset('calm'), reaction: 1 });
+  const scene = createScene(PALETTES, look);
+  const baseline = effectiveBrightness(scene);
+  for (let frame = 0; frame < 600; frame += 1) stepScene(scene, look, 1 / 60, { bass: 1, level: 1, treble: 1 });
+  assert.ok(effectiveBrightness(scene) <= baseline * 1.2 + 1e-9, `${effectiveBrightness(scene)} against ${baseline}`);
+});
+
+await check('a hostile feature object cannot produce NaN or values above one', () => {
+  const look = resolveLook(settingsFromPreset('party'));
+  const scene = createScene(PALETTES, look);
+  stepScene(scene, look, 0.016, { bass: NaN, level: Infinity, treble: -4, spectrum: [NaN, 9, -9] });
+  for (const value of [scene.reaction.bass, scene.reaction.level, scene.reaction.treble, ...scene.spectrum]) {
+    assert.ok(Number.isFinite(value) && value >= 0 && value <= 1);
+  }
+});
+
+await check('spectrum bars rise and fall no faster than the slew limit', () => {
+  const look = resolveLook(settingsFromPreset('party'));
+  const scene = createScene(PALETTES, look);
+  let previous = Float32Array.from(scene.spectrum);
+  let worst = 0;
+  for (let frame = 0; frame < 240; frame += 1) {
+    stepScene(scene, look, 1 / 60, { spectrum: new Float32Array(128).fill(frame % 12 < 6 ? 1 : 0) });
+    scene.spectrum.forEach((value, index) => { worst = Math.max(worst, Math.abs(value - previous[index])); });
+    previous = Float32Array.from(scene.spectrum);
+  }
+  assert.ok(worst <= 0.8 / 60 + 1e-6, `${worst} per frame`);
+});
+
+await check('style changes crossfade: weights sum to one and no layer jumps', () => {
+  const look = resolveLook({ ...settingsFromPreset('calm'), style: 'rings' });
+  const scene = createScene(PALETTES, resolveLook(settingsFromPreset('calm')));
+  let previous = scene.styleWeights.lasers;
+  for (let frame = 0; frame < 300; frame += 1) {
+    stepScene(scene, look, 1 / 60);
+    const total = Object.values(scene.styleWeights).reduce((sum, weight) => sum + weight, 0);
+    assert.ok(Math.abs(total - 1) < 1e-9);
+    assert.ok(Math.abs(scene.styleWeights.lasers - previous) < 0.02);
+    previous = scene.styleWeights.lasers;
+  }
+});
+
+await check('predictable mode removes drift, colour cycling, swell and particles', () => {
+  const look = resolveLook({ ...settingsFromPreset('adhd'), predictable: true });
+  assert.notEqual(look.motion, 'drift');
+  assert.equal(look.hueRate, 0);
+  assert.equal(look.pulseDepth, 0);
+  assert.equal(look.particles, false);
+  assert.equal(resolveLook({ ...settingsFromPreset('adhd'), freezeColours: true }).hueRate, 0);
+});
+
+await check('reduced motion caps the reaction and turns particles off', () => {
+  const look = resolveLook({ ...settingsFromPreset('party'), reaction: 1, particles: true }, { reducedMotion: true });
+  assert.ok(look.reaction <= 0.2);
+  assert.equal(look.particles, false);
+});
+
+await check('the new controls are clamped and type checked', () => {
+  const clean = sanitizeSettings({ reaction: 9, warmth: -9, motionAmount: 0, thickness: 99, dimness: 2, volume: 0, ringBars: 1e6, ringSmoothing: 'x', style: ['rings'], ringShape: 'zigzag', particles: 'yes', predictable: 1 });
+  assert.equal(clean.reaction, LIMITS.reaction.max);
+  assert.equal(clean.warmth, LIMITS.warmth.min);
+  assert.equal(clean.motionAmount, LIMITS.motionAmount.min);
+  assert.equal(clean.thickness, LIMITS.thickness.max);
+  assert.equal(clean.dimness, LIMITS.dimness.max);
+  assert.equal(clean.volume, LIMITS.volume.min);
+  assert.equal(clean.ringBars, LIMITS.ringBars.max);
+  assert.equal(clean.style, 'lasers');
+  assert.equal(clean.ringShape, 'circle');
+  assert.equal(typeof clean.particles, 'boolean');
+  assert.equal(clean.predictable, false);
+});
+
+await check('reaction defaults are gentle on Calm and Autistic', () => {
+  assert.ok(settingsFromPreset('calm').reaction <= 0.2);
+  assert.ok(settingsFromPreset('autistic').reaction <= 0.2);
+  assert.equal(settingsFromPreset('autistic').particles, false);
+  assert.ok(settingsFromPreset('autistic').warmth > 0);
+  assert.equal(settingsFromPreset('autistic').predictable, true);
+});
+
+await check('custom presets are limited, named and sanitised', () => {
+  let presets = [];
+  for (let index = 0; index < MAX_CUSTOM_PRESETS + 3; index += 1) presets = addCustomPreset(presets, `Mine ${index}`, { ...settingsFromPreset('focus'), sound: true }, () => `id-${index}`);
+  assert.equal(presets.length, MAX_CUSTOM_PRESETS);
+  assert.equal(presets.every((entry) => entry.settings.sound === false), true);
+  assert.deepEqual(sanitizeCustomPresets('nope'), []);
+  assert.equal(sanitizeCustomPresets([{ id: 1, name: 'x' }, { id: 'a', name: 'ok', settings: { speed: 9 } }]).length, 1);
+});
+
+await check('session timer fades smoothly to nothing and never rises again', () => {
+  assert.equal(sessionFade(0, 0), 1);
+  assert.equal(sessionFade(10, 15), 1);
+  assert.equal(sessionFade(15 * 60, 15), 0);
+  let previous = 1;
+  for (let seconds = 15 * 60 - SESSION_FADE_SECONDS; seconds <= 15 * 60; seconds += 1) {
+    const fade = sessionFade(seconds, 15);
+    assert.ok(fade <= previous + 1e-12);
+    assert.ok(previous - fade < 0.05);
+    previous = fade;
+  }
+});
+
+await check('focus timer alternates 25 minutes of work and 5 minutes of break', () => {
+  assert.equal(focusPhase(0).phase, 'work');
+  assert.equal(focusPhase(25 * 60 - 1).phase, 'work');
+  assert.equal(focusPhase(25 * 60).phase, 'break');
+  assert.equal(focusPhase(30 * 60).phase, 'work');
+  assert.equal(focusPhase(30 * 60).cycle, 1);
+  assert.equal(formatClock(125), '2:05');
+});
+
+await check('display audio support text names the real browser and system limits', () => {
+  const windows = describeDisplayAudioSupport('Mozilla/5.0 (Windows NT 10.0) Chrome/126 Safari/537.36 Edg/126', 'Windows');
+  assert.equal(windows.system, true);
+  const linux = describeDisplayAudioSupport('Mozilla/5.0 (X11; Linux x86_64) Chrome/126 Safari/537.36', 'Linux');
+  assert.equal(linux.system, false);
+  assert.equal(linux.tab, true);
+  const mac = describeDisplayAudioSupport('Mozilla/5.0 (Macintosh) Chrome/126', 'macOS');
+  assert.equal(mac.system, false);
+  assert.equal(mac.tab, true);
+  const firefox = describeDisplayAudioSupport('Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0', 'Windows');
+  assert.deepEqual([firefox.system, firefox.tab], [false, false]);
+  const safari = describeDisplayAudioSupport('Mozilla/5.0 (Macintosh) AppleWebKit/605 Version/17 Safari/605', 'macOS');
+  assert.deepEqual([safari.system, safari.tab], [false, false]);
+  const iphone = describeDisplayAudioSupport('Mozilla/5.0 (iPhone; CPU iPhone OS 17) AppleWebKit/605 CriOS/126', 'iPhone');
+  assert.equal(iphone.tab, false);
+});
+
+await check('spectrum resampling covers low to high frequencies and stays between 0 and 1', () => {
+  const bins = new Uint8Array(1024);
+  bins[10] = 255;
+  const spectrum = resampleSpectrum(bins, 44100, 2048, 64);
+  assert.equal(spectrum.length, 64);
+  assert.ok(Math.max(...spectrum) === 1 && Math.min(...spectrum) >= 0);
+  assert.ok(spectrum.slice(0, 32).some((value) => value > 0) && spectrum.slice(40).every((value) => value === 0));
+});
+
+await check('the feature reader scales a quiet signal against a floor and saturates at one', () => {
+  const analyser = { frequencyBinCount: 1024, fftSize: 2048, getByteFrequencyData(bins) { bins.fill(20, 0, 8); } };
+  const read = createFeatureReader(analyser, 44100);
+  const first = read(0.016);
+  assert.ok(Math.abs(first.bass - 20 / 255 / 0.15) < 0.01, `${first.bass}`);
+  const loud = createFeatureReader({ ...analyser, getByteFrequencyData(bins) { bins.fill(255); } }, 44100)(0.016);
+  assert.equal(loud.bass, 1);
+  assert.equal(first.spectrum.length, 128);
+});
+
+function fakeMediaDevices({ audioTracks = 1 } = {}) {
+  const log = { stopped: 0 };
+  const track = (kind) => ({ kind, stop() { log.stopped += 1; }, addEventListener() {} });
+  const stream = (kinds) => ({ getTracks: () => kinds.map(track), getVideoTracks: () => kinds.filter((kind) => kind === 'video').map(track), getAudioTracks: () => kinds.filter((kind) => kind === 'audio').map(track) });
+  return {
+    log,
+    devices: {
+      getDisplayMedia: async () => stream(['video', ...Array(audioTracks).fill('audio')]),
+      getUserMedia: async () => { throw Object.assign(new Error('no'), { name: 'NotAllowedError' }); },
+    },
+  };
+}
+
+function fakeHub() {
+  const node = () => ({ connect() {}, disconnect() {}, gain: { value: 0 } });
+  return { context: { state: 'running', createMediaStreamSource: node, createGain: node }, analysisBus: node(), recordBus: node(), master: node() };
+}
+
+await check('display sharing without sound is rejected, the picture is discarded and nothing is kept', async () => {
+  const { devices, log } = fakeMediaDevices({ audioTracks: 0 });
+  const input = createAudioInput({ getHub: fakeHub, mediaDevices: devices });
+  await assert.rejects(input.startDisplay(), SourceError);
+  assert.ok(log.stopped >= 1);
+  assert.equal(input.activeKind(), 'builtin');
+});
+
+await check('display sharing stops the video track at once and keeps only audio', async () => {
+  globalThis.MediaStream = class { constructor(tracks) { this.tracks = tracks; } getTracks() { return this.tracks; } };
+  const { devices, log } = fakeMediaDevices({ audioTracks: 1 });
+  const input = createAudioInput({ getHub: fakeHub, mediaDevices: devices });
+  await input.startDisplay();
+  assert.equal(log.stopped, 1);
+  assert.equal(input.activeKind(), 'display');
+  input.stop();
+  delete globalThis.MediaStream;
+});
+
+await check('a refused microphone gives a readable error and no active source', async () => {
+  const { devices } = fakeMediaDevices();
+  const input = createAudioInput({ getHub: fakeHub, mediaDevices: devices });
+  await assert.rejects(input.startMic(), /not allowed/);
+  assert.equal(input.activeKind(), 'builtin');
+  const missing = createAudioInput({ getHub: fakeHub, mediaDevices: {} });
+  await assert.rejects(missing.startDisplay(), SourceError);
+});
+
+await check('recording formats prefer MP4 and fall back to WebM, and sizes match the presets', () => {
+  const only = (...supported) => ({ isTypeSupported: (mime) => supported.includes(mime) });
+  assert.equal(pickFormat(only('video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/webm')).extension, 'mp4');
+  assert.equal(pickFormat(only('video/webm;codecs=vp9,opus')).label, 'WebM (VP9 and Opus)');
+  assert.equal(pickFormat(only('video/webm;codecs=vp8,opus')).label, 'WebM (VP8 and Opus)');
+  assert.equal(pickFormat(only()), null);
+  assert.equal(pickFormat(undefined), null);
+  assert.deepEqual(targetSize('vertical', 800, 600), { width: 1080, height: 1920 });
+  assert.deepEqual(targetSize('square', 800, 600), { width: 1080, height: 1080 });
+  assert.deepEqual(targetSize('wide', 800, 600), { width: 1920, height: 1080 });
+  assert.deepEqual(targetSize('window', 801, 599), { width: 800, height: 598 });
+  assert.equal(Object.keys(ASPECTS).length, 4);
+  assert.equal(cleanWatermark('  hi\u0000there  '), 'hi there');
+  assert.equal(cleanWatermark('x'.repeat(100)).length, 40);
+});
+
+await check('ring bars are mirrored left to right and stay smooth', () => {
+  const look = resolveLook(settingsFromPreset('party'));
+  const scene = createScene(PALETTES, look);
+  for (let frame = 0; frame < 120; frame += 1) stepScene(scene, look, 1 / 60, { spectrum: Float32Array.from({ length: 128 }, (_, index) => index / 128) });
+  const amplitudes = ringAmplitudes(scene, 64, 0.6);
+  for (let index = 0; index < 64; index += 1) assert.ok(Math.abs(amplitudes[index] - amplitudes[63 - index]) < 1e-5, `bar ${index}`);
+  let biggestStep = 0;
+  for (let index = 1; index < 64; index += 1) biggestStep = Math.max(biggestStep, Math.abs(amplitudes[index] - amplitudes[index - 1]));
+  assert.ok(biggestStep < 0.2);
+});
+
+await check('a picture can never be brighter than the brightness cap allows', () => {
+  for (const luminance of [0.01, 0.2, 0.9]) {
+    for (const brightness of [0.1, 0.3, 0.8]) {
+      const alpha = imageAlpha(luminance, brightness, 0);
+      assert.ok(alpha * luminance <= 0.35 * brightness + 1e-9);
+      assert.ok(alpha <= 1);
+    }
+  }
+  assert.equal(imageAlpha(0.5, 0.8, 0.9) <= 0.1 + 1e-9, true);
+});
+
+await check('the deploy list covers every file the page and the service worker use, and every listed file exists', () => {
+  const listed = new Set(readFileSync(join(projectRoot, 'deploy/files.txt'), 'utf8').split('\n').filter(Boolean));
+  for (const file of listed) assert.ok(existsSync(join(projectRoot, file)), `${file} is listed but missing`);
+  const worker = readFileSync(join(projectRoot, 'sw.js'), 'utf8');
+  const cached = [...worker.matchAll(/'\.\/([^']+)'/g)].map((match) => match[1]);
+  for (const file of cached) assert.ok(listed.has(file), `${file} is cached by the service worker but not in deploy/files.txt`);
+  for (const file of readdirSync(join(projectRoot, 'js'))) assert.ok(listed.has(`js/${file}`), `js/${file} is not in deploy/files.txt`);
+  const page = readFileSync(join(projectRoot, 'index.html'), 'utf8');
+  for (const [, reference] of page.matchAll(/(?:href|src)="([^"#]+)"/g)) {
+    if (reference.startsWith('http') || reference.includes('?')) continue;
+    assert.ok(listed.has(reference), `${reference} is used by index.html but not in deploy/files.txt`);
+  }
+  const manifest = JSON.parse(readFileSync(join(projectRoot, 'manifest.webmanifest'), 'utf8'));
+  for (const icon of manifest.icons) assert.ok(listed.has(icon.src), `${icon.src} is in the manifest but not in deploy/files.txt`);
+  assert.equal(manifest.start_url, './');
+  assert.equal(manifest.name, 'Quiet Beams');
+  for (const reference of [...page.matchAll(/(?:href|src)="([^"#]+)"/g)].map((match) => match[1])) assert.ok(!reference.startsWith('/') || reference.startsWith('//') === false, reference);
+});
+
+console.log(results.join('\n'));
+console.log(`\n${results.length - failures} passed, ${failures} failed`);
+process.exit(failures === 0 ? 0 : 1);
