@@ -153,17 +153,17 @@ async function main() {
     });
   }
 
-  await check('real canvas pixels, party motion and palette sweep at extremes', async () => {
-    let worst = '';
-    for (const motion of ['sweep', 'fan', 'orbit', 'drift', 'wave']) {
+  for (const motion of ['sweep', 'fan', 'orbit', 'drift', 'wave']) {
+    await check(`real canvas pixels, party ${motion} across palettes at extremes`, async () => {
+      let worst = '';
       for (const palette of ['cool', 'vivid', 'warm', 'aurora']) {
         const settings = { ...settingsFromPreset('party'), speed: LIMITS.speed.max, brightness: LIMITS.brightness.max, beams: LIMITS.beams.max, motion, palette };
         const series = await evaluate(`(() => { quietBeamsTest.prepare(${JSON.stringify(settings)}); return quietBeamsTest.run(10, ${SAMPLE_FPS}); })()`);
         worst = assertSafe(series, `${motion}/${palette}`);
       }
-    }
-    return worst;
-  });
+      return worst;
+    });
+  }
 
   await check('adjust panel opens and screenshot taken', async () => {
     await evaluate("document.getElementById('adjust-toggle').click()");
