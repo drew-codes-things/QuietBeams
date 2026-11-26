@@ -39,6 +39,7 @@ export function createCrossingLimiter(keyCount, aspect = DEFAULT_ASPECT, { cauti
     clock: 0,
     timeScale: 1,
     wanted: 1,
+    passLimit: MAX_PASSES_PER_WINDOW,
   };
   if (cautious) assumeRecentPass(state);
   return state;
@@ -146,12 +147,16 @@ function cellAllowsScale(state, cell, realSecondsPerSceneSecond) {
     timesScratch[total] = -age;
     lastsScratch[total++] = state.pastLasts[cell * PAST_EVENTS + slot];
   }
-  if (total + arrivals <= MAX_PASSES_PER_WINDOW) return true;
+  if (total + arrivals <= state.passLimit) return true;
   for (let index = 0; index < arrivals; index += 1) {
     timesScratch[total] = state.arrivals[cell * MAX_ARRIVALS + index] * realSecondsPerSceneSecond;
     lastsScratch[total++] = passLasts(state.arrivalLasts[cell * MAX_ARRIVALS + index] / realSecondsPerSceneSecond, lightWidthFor(state.aspect, state.thickness));
   }
-  return staysWithinPassLimit(timesScratch, lastsScratch, total);
+  return staysWithinPassLimit(timesScratch, lastsScratch, total, WINDOW_SECONDS, state.passLimit);
+}
+
+export function reservePassForStrobe(state, reserved) {
+  state.passLimit = MAX_PASSES_PER_WINDOW - (reserved ? 1 : 0);
 }
 
 function everyCellAllows(state, realSecondsPerSceneSecond) {

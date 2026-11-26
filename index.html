@@ -124,10 +124,17 @@
           <p class="note">Recording happens in this page and the clip stays on your device. Nothing is uploaded. The controls are never in the clip.</p>
         </div>
       </details>
-      <p class="keys">Keys: Space pause, F fullscreen, 1 to 7 presets, arrows speed and brightness, M sound, H hide controls.</p>
+      <p class="keys">Keys: Space pause, F fullscreen, 1 to 7 presets, arrows speed and brightness, M sound, H hide controls and stop the strobe.</p>
     </section>
   </div>
   <button type="button" id="show-controls" class="show-controls" aria-label="Show controls" hidden>Controls</button>
+  <div id="strobe-warning" class="strobe-warning" role="alertdialog" aria-modal="true" aria-labelledby="strobe-warning-text" hidden>
+    <p id="strobe-warning-text">Strobe flashes can trigger seizures in people with photosensitive epilepsy. Only turn it on if everyone watching is comfortable with it.</p>
+    <div class="actions">
+      <button type="button" id="strobe-ok">OK</button>
+      <button type="button" id="strobe-cancel">Cancel</button>
+    </div>
+  </div>
   <section id="start" class="start" role="dialog" aria-labelledby="start-title" hidden>
     <div class="start-box">
       <h2 id="start-title">What should the light follow?</h2>

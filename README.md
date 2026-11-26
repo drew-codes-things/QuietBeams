@@ -2,7 +2,7 @@
 
 # Quiet Beams
 
-**Calm beams of light, ambient wallpaper and ring bars that can follow your music. Presets for autistic and ADHD users, no strobe, and everything runs in your browser.**
+**Calm beams of light, ambient wallpaper and ring bars that can follow your music. Presets for autistic, ADHD and AuDHD users, an optional capped strobe for parties only, and everything runs in your browser.**
 
 [![JavaScript](https://img.shields.io/badge/javascript-drew?style=flat-square&logo=javascript&logoColor=white&color=F7DF1E&labelColor=333)](https://developer.mozilla.org/docs/Web/JavaScript)
 [![Canvas](https://img.shields.io/badge/canvas%202D-drew?style=flat-square&logo=html5&logoColor=white&color=E34F26)](https://developer.mozilla.org/docs/Web/API/Canvas_API)
@@ -93,7 +93,8 @@ The app shows which format your browser will give before you record. Posting: do
 
 Nothing here flashes more than 3 times a second, and the safety layer applies to every style and every sound input:
 
-- there is no strobe, only slow eased changes, and style, preset, palette and motion changes crossfade;
+- the strobe is off by default and only available in Party and Seeking; Calm, Autistic, ADHD, AuDHD and Focus force it to 0, and so does the system reduced motion setting. Turning it on the first time shows a seizure warning with OK and Cancel. It flashes at most once a second, preferably on a beat, and while it is on the beam limiter allows one pass fewer at every spot, so a spot never sees more than 3 flashes a second from beams and strobe together. Calm down and the H key turn it off;
+- apart from the strobe there are only slow eased changes, and style, preset, palette and motion changes crossfade;
 - the audio reaction is smoothed with an attack and a release, rate limited, and capped (the reaction setting scales the beam brightness setting by at most 20 percent, which is a larger step in light output because the screen is not linear, and every pixel is then hard capped at the brightness setting);
 - trails are normalised for frame time, so brightness is the same at 30, 60, 144 and 240 frames per second, and long frames are clipped;
 - held keys act once, and panel, pause, full screen, sound and preset keys are rate limited;

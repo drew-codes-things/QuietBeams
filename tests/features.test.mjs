@@ -168,6 +168,32 @@ await check('Auto listening level lifts a quiet microphone but never goes past f
   for (const value of [...liftedFeatures.spectrum]) assert.ok(value >= 0 && value <= 1, `spectrum ${value}`);
 });
 
+await check('Strobe is 0 unless the preset is Party or Seeking, flashes at most once a second, and leaves beams one pass short at every spot', async () => {
+  const { STROBE_MAX_HZ } = await import('../js/engine.js');
+  const { MAX_PASSES_PER_WINDOW } = await import('../js/crossings.js');
+  assert.ok(STROBE_MAX_HZ + MAX_PASSES_PER_WINDOW - 1 <= MAX_PASSES_PER_WINDOW);
+  for (const id of ['calm', 'autistic', 'adhd', 'audhd', 'focus']) assert.equal(resolveLook({ ...settingsFromPreset(id), strobe: 1 }).strobe, 0, id);
+  for (const id of ['party', 'seeking']) {
+    assert.equal(settingsFromPreset(id).strobe, 0, `${id} default`);
+    assert.equal(resolveLook({ ...settingsFromPreset(id), strobe: 1 }).strobe, 1, id);
+    assert.equal(resolveLook({ ...settingsFromPreset(id), strobe: 1 }, { reducedMotion: true }).strobe, 0);
+  }
+  const settings = { ...settingsFromPreset('party'), style: 'show', speed: LIMITS.speed.max, brightness: LIMITS.brightness.max, beams: LIMITS.beams.max, reaction: 1, strobe: 1 };
+  const look = resolveLook(settings);
+  const scene = createScene(PALETTES, look);
+  const flashes = [];
+  for (let index = 0; index < 30 * FRAMES_PER_SECOND; index += 1) {
+    const before = scene.strobeFlashes;
+    stepScene(scene, look, 1 / FRAMES_PER_SECOND, kickFeatures(index / FRAMES_PER_SECOND));
+    if (scene.strobeFlashes > before) flashes.push(index / FRAMES_PER_SECOND);
+  }
+  assert.ok(flashes.length >= 10, `only ${flashes.length} strobe flashes in 30 s`);
+  for (let index = STROBE_MAX_HZ; index < flashes.length; index += 1) assert.ok(flashes[index] - flashes[index - STROBE_MAX_HZ] >= 1 - 1e-9, `more than ${STROBE_MAX_HZ} flashes inside one second at ${flashes[index]}`);
+  assert.equal(scene.limiter.passLimit, MAX_PASSES_PER_WINDOW - 1, 'beams were not left one pass short for the strobe');
+  stepScene(scene, resolveLook({ ...settings, strobe: 0 }), 1 / FRAMES_PER_SECOND, {});
+  assert.equal(scene.limiter.passLimit, MAX_PASSES_PER_WINDOW);
+});
+
 await check('the reaction at full strength raises brightness by at most 20 percent and speed by at most 30 percent', () => {
   const look = resolveLook({ ...settingsFromPreset('calm'), reaction: 1 });
   const scene = createScene(PALETTES, look);

@@ -6,12 +6,12 @@ export const CUSTOM_STORAGE_KEY = 'quiet-beams.custom.v1';
 export const MAX_CUSTOM_PRESETS = 12;
 export const MAX_CUSTOM_NAME_LENGTH = 24;
 
-const NUMBER_FIELDS = Object.freeze(['speed', 'brightness', 'beams', 'reaction', 'warmth', 'motionAmount', 'thickness', 'dimness', 'volume', 'ringBars', 'ringSmoothing', 'ringGlow', 'bgBlur', 'bgDim']);
+const NUMBER_FIELDS = Object.freeze(['speed', 'brightness', 'beams', 'reaction', 'strobe', 'warmth', 'motionAmount', 'thickness', 'dimness', 'volume', 'ringBars', 'ringSmoothing', 'ringGlow', 'bgBlur', 'bgDim']);
 const BOOLEAN_FIELDS = Object.freeze(['predictable', 'freezeColours', 'particles', 'autoHide', 'followMusic']);
 const STYLE_DEFAULTS = Object.freeze({
   style: 'lasers', ringShape: 'circle', ringBars: 64, ringSmoothing: 0.6, ringGlow: 0.5, bgBlur: 8, bgDim: 0.5, autoHide: false,
 });
-const NEUTRAL_DEFAULTS = Object.freeze({ motionAmount: 1, thickness: 1, dimness: 0, volume: 1, freezeColours: false });
+const NEUTRAL_DEFAULTS = Object.freeze({ motionAmount: 1, thickness: 1, dimness: 0, volume: 1, freezeColours: false, strobe: 0 });
 export const KEPT_ACROSS_PRESETS = Object.freeze(['style', 'ringShape', 'ringBars', 'ringSmoothing', 'ringGlow', 'bgBlur', 'bgDim', 'autoHide', 'volume', 'predictable', 'freezeColours']);
 export const REDUCED_MOTION_REACTION_CAP = 0.2;
 
@@ -83,6 +83,7 @@ export function resolveLook(settings, { reducedMotion = false, fade = 1 } = {}) 
     hueRate: frozen ? 0 : Math.min(preset.hueRate, LIMITS.hueRate.max),
     background: preset.background,
     reaction: reducedMotion ? Math.min(settings.reaction, REDUCED_MOTION_REACTION_CAP) : settings.reaction,
+    strobe: preset.strobeAllowed && !reducedMotion ? settings.strobe : 0,
     warmth: settings.warmth,
     motionAmount: settings.motionAmount,
     thickness: settings.thickness,

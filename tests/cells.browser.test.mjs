@@ -44,6 +44,7 @@ for (const preset of PRESETS) add(`${preset.id} preset with wave at maximum spee
 for (const fps of [10, 240]) add(`wave at party maximums, ${fps} fps`, { ...partyMaximum, motion: 'wave' }, { fps });
 for (const preset of PRESETS) for (const style of STYLES) add(`${preset.id} preset, ${style}, kicks and noise`, { ...settingsFromPreset(preset.id), style }, { features: KICKS_AND_NOISE });
 add('show at party maximums, reaction 1, kicks and noise', { ...partyMaximum, style: 'show', reaction: LIMITS.reaction.max }, { features: KICKS_AND_NOISE });
+add('strobe at maximum with Laser show at party maximums, reaction 1, kicks and noise', { ...partyMaximum, style: 'show', reaction: LIMITS.reaction.max, strobe: 1 }, { features: KICKS_AND_NOISE });
 const followedMusic = { ...partyMaximum, style: 'lasers', reaction: LIMITS.reaction.max };
 const followedChanges = [{ ...followedMusic, motion: 'orbit', palette: 'aurora' }, { ...followedMusic, motion: 'drift', palette: 'warm' }];
 add('follow the music at party maximums, a new motion and palette every 20 s, kicks and noise', followedMusic, {

@@ -432,6 +432,36 @@ await check('clear controls: Ring bars with no sound show a hint that goes when 
   assert.equal(await hint(), null);
 });
 
+await check('strobe: off by default, warns before the first use, only in Party and Seeking, and Calm down or H turns it off', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  const slide = (value) => evaluate(`(() => { const strobe = document.getElementById('strobe'); strobe.value = '${value}'; strobe.dispatchEvent(new Event('input')); return true; })()`);
+  const strobe = () => evaluate("Number(document.getElementById('strobe').value)");
+  assert.equal(await evaluate("document.getElementById('strobe').disabled"), true, 'strobe allowed on Calm');
+  await evaluate("document.querySelector('#presets [data-preset=party]').click(); true");
+  assert.equal(await evaluate("document.getElementById('strobe').disabled"), false);
+  assert.equal(await strobe(), 0);
+  await slide(0.5);
+  assert.equal(await evaluate("document.getElementById('strobe-warning').hidden"), false, 'no warning');
+  assert.match(await evaluate("document.getElementById('strobe-warning').textContent"), /Strobe flashes can trigger seizures in people with photosensitive epilepsy\. Only turn it on if everyone watching is comfortable with it\./);
+  assert.equal(await strobe(), 0, 'strobe turned on before OK');
+  await evaluate("document.getElementById('strobe-cancel').click(); true");
+  assert.equal(await strobe(), 0);
+  await slide(0.5);
+  await evaluate("document.getElementById('strobe-ok').click(); true");
+  assert.equal(await strobe(), 0.5);
+  await slide(1);
+  assert.equal(await evaluate("document.getElementById('strobe-warning').hidden"), true, 'warned twice');
+  assert.equal(await strobe(), 1);
+  await evaluate("document.getElementById('calm-down').click(); true");
+  assert.equal(await strobe(), 0, 'Calm down left the strobe on');
+  await evaluate("document.querySelector('#presets [data-preset=party]').click(); true");
+  await slide(1);
+  await sleep(450);
+  await press('h', 'KeyH', 72);
+  assert.equal(await strobe(), 0, 'H left the strobe on');
+});
+
 browser.close();
 console.log(`\n${results.length - failures} passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

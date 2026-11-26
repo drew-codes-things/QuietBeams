@@ -1,8 +1,19 @@
-import { STYLES, buildFrame } from './engine.js';
+import { LIMITS, STYLES, buildFrame, effectiveBrightness } from './engine.js';
 import { drawFrame, openOpaqueContext, resizeKeepingPicture } from './render.js';
 import { drawAmbient, drawRings, drawShow } from './styles.js';
 
 const MIN_STYLE_WEIGHT = 0.001;
+const MIN_STROBE_GLOW = 0.002;
+const STROBE_PEAK_ALPHA = 0.35;
+
+function drawStrobe(target, width, height, scene) {
+  if (scene.strobeGlow < MIN_STROBE_GLOW) return;
+  target.globalCompositeOperation = 'lighter';
+  target.globalAlpha = Math.min(1, scene.strobeGlow * STROBE_PEAK_ALPHA * (effectiveBrightness(scene) / LIMITS.brightness.max));
+  target.fillStyle = 'rgb(255, 255, 255)';
+  target.fillRect(0, 0, width, height);
+  target.globalCompositeOperation = 'source-over';
+}
 
 export function createRenderer(canvas, getMedia) {
   const layers = Object.fromEntries(STYLES.map((id) => [id, globalThis.document.createElement('canvas')]));
@@ -41,6 +52,7 @@ export function createRenderer(canvas, getMedia) {
         target.drawImage(layer, 0, 0);
         mixed = total;
       }
+      drawStrobe(target, width, height, scene);
       target.globalAlpha = 1;
     },
   };

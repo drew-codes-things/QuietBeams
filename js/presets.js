@@ -70,7 +70,7 @@ export const PRESETS = Object.freeze([
     speed: 0.9, brightness: 0.65, palette: 'aurora', beams: 10, motion: 'orbit',
     pulseHz: 0.4, pulseDepth: 0.15, softness: 1, hueRate: 0.015,
     background: [8, 8, 14], soundKind: 'pad',
-    reaction: 0.6, particles: true, warmth: 0, predictable: false, style: 'show', followMusic: true,
+    reaction: 0.6, particles: true, warmth: 0, predictable: false, style: 'show', followMusic: true, strobeAllowed: true,
   },
   {
     id: 'party',
@@ -79,7 +79,7 @@ export const PRESETS = Object.freeze([
     speed: 1.2, brightness: 0.75, palette: 'vivid', beams: 12, motion: 'fan',
     pulseHz: 1.2, pulseDepth: 0.3, softness: 0.9, hueRate: 0.02,
     background: [6, 4, 12], soundKind: 'pad',
-    reaction: 0.6, particles: true, warmth: 0, predictable: false, style: 'show', followMusic: true,
+    reaction: 0.6, particles: true, warmth: 0, predictable: false, style: 'show', followMusic: true, strobeAllowed: true,
   },
   {
     id: 'audhd',

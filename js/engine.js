@@ -1,4 +1,4 @@
-import { createCrossingLimiter, measureCrossings, steerTimeScale } from './crossings.js';
+import { WINDOW_SECONDS, createCrossingLimiter, measureCrossings, reservePassForStrobe, steerTimeScale } from './crossings.js';
 
 export const LIMITS = Object.freeze({
   speed: Object.freeze({ min: 0.1, max: 1.2, step: 0.05 }),
@@ -8,6 +8,7 @@ export const LIMITS = Object.freeze({
   pulseDepth: Object.freeze({ max: 0.3 }),
   hueRate: Object.freeze({ max: 0.02 }),
   reaction: Object.freeze({ min: 0, max: 1, step: 0.05 }),
+  strobe: Object.freeze({ min: 0, max: 1, step: 0.05 }),
   warmth: Object.freeze({ min: -1, max: 1, step: 0.1 }),
   motionAmount: Object.freeze({ min: 0.2, max: 1, step: 0.1 }),
   thickness: Object.freeze({ min: 0.5, max: 2, step: 0.1 }),
@@ -55,8 +56,12 @@ const SHOW_EMITTER_Y = -0.02;
 const SHOW_EDGE_MARGIN = 0.1;
 const SHOW_BEAM_WIDTH = 0.004;
 const SHOW_INTENSITY = 1.5;
+export const STROBE_MAX_HZ = 1;
+const STROBE_DECAY_SECONDS = 0.06;
+const STROBE_BEAT_LEVEL = 0.6;
+const STROBE_OFF_BEAT_WAIT = 2;
 const EXTRA_LOOK = Object.freeze({
-  reaction: 0, warmth: 0, motionAmount: 1, thickness: 1, dimness: 0, style: 'lasers', fade: 1,
+  reaction: 0, warmth: 0, motionAmount: 1, thickness: 1, dimness: 0, style: 'lasers', fade: 1, strobe: 0,
   ringGlow: 0.5, ringSmoothing: 0.6, bgDim: 0.5, particles: false,
 });
 
@@ -155,6 +160,10 @@ export function createScene(palettes, look) {
     recordLimiter: null,
     hue: 0,
     pulsePhase: 0,
+    strobeSince: 0,
+    strobeArmed: 0,
+    strobeGlow: 0,
+    strobeFlashes: 0,
     speed: look.speed,
     brightness: look.brightness,
     pulseHz: look.pulseHz,
@@ -287,14 +296,30 @@ export function stepScene(scene, look, elapsedSeconds, features = {}) {
   const limiters = activeLimiters(scene);
   scene.time += dt * sceneSecondsPerRealSecond * Math.min(...limiters.map((limiter) => limiter.timeScale));
   const lines = beamLines(scene);
+  const strobe = clamp(extras.strobe, 0, LIMITS.strobe.max);
   for (const limiter of limiters) {
+    reservePassForStrobe(limiter, strobe > 0);
     measureCrossings(limiter, lines, { realDt: dt, sceneDt: scene.time - sceneBefore, sceneSecondsPerRealSecond, thickness: scene.thickness });
     steerTimeScale(limiter, dt);
   }
+  driveStrobe(scene, strobe, dt);
   const hueRate = Math.min(scene.speed * scene.hueRate, LIMITS.hueRate.max);
   scene.hue = wrap(scene.hue + dt * hueRate);
   const pulseHz = Math.min(scene.pulseHz * scene.speed, LIMITS.pulseHz.max);
   scene.pulsePhase = wrap(scene.pulsePhase + dt * pulseHz);
+}
+
+function driveStrobe(scene, strength, dt) {
+  scene.strobeSince += dt;
+  scene.strobeGlow *= Math.exp(-dt / STROBE_DECAY_SECONDS);
+  scene.strobeArmed = strength > 0 ? scene.strobeArmed + dt : 0;
+  if (strength <= 0 || scene.strobeArmed < WINDOW_SECONDS) return;
+  const gap = 1 / (STROBE_MAX_HZ * strength);
+  const onBeat = scene.reaction.bass >= STROBE_BEAT_LEVEL;
+  if (scene.strobeSince < gap || (!onBeat && scene.strobeSince < gap * STROBE_OFF_BEAT_WAIT)) return;
+  scene.strobeSince = 0;
+  scene.strobeGlow = strength;
+  scene.strobeFlashes += 1;
 }
 
 export function linearToSrgb(light) {

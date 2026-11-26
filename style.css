@@ -391,6 +391,22 @@ input[type="file"] { font: inherit; font-size: var(--fs-sm); color: var(--muted)
 
 .fill-hint[hidden] { display: none; }
 
+.strobe-warning {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 7;
+  width: min(480px, calc(100% - 2 * var(--gutter)));
+  transform: translate(-50%, -50%);
+  padding: var(--s-5);
+  background: var(--bg);
+  border: 2px solid var(--accent-fill);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-1);
+}
+
+.strobe-warning p { margin: 0; font-size: var(--fs-lg); }
+
 .start {
   position: absolute;
   inset: 0;

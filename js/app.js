@@ -35,6 +35,7 @@ const SLIDER_GROUPS = Object.freeze({
     { key: 'thickness', label: 'Beam thickness' },
     { key: 'motionAmount', label: 'Motion amount' },
     { key: 'dimness', label: 'Background dimness (1 is pure black)' },
+    { key: 'strobe', label: 'Strobe, Party and Seeking only (at most one flash a second)' },
   ],
   'group-sound': [{ key: 'volume', label: 'Sound volume limit' }],
   'group-style': [
@@ -105,6 +106,8 @@ let featureReaderHub = null;
 let featureReaderLifts = false;
 const phraseWatcher = createPhraseWatcher();
 let autoHideExplained = false;
+let strobeAccepted = false;
+let pendingStrobe = 0;
 const mayChangePanel = createRateLimiter(PANEL_CHANGE_GAP_MS);
 const mayChangePause = createRateLimiter(PAUSE_CHANGE_GAP_MS);
 const mayChangeFullscreen = createRateLimiter(FULLSCREEN_CHANGE_GAP_MS);
@@ -286,6 +289,7 @@ function syncControls() {
     byId(`${key}-value`).textContent = formatValue(shown);
   });
   Object.entries(CHECKBOXES).forEach(([key, id]) => { byId(id).checked = settings[key]; });
+  byId('strobe').disabled = !findPreset(settings.preset).strobeAllowed;
   byId('palette').value = settings.palette;
   byId('motion').value = settings.motion;
   byId('ring-shape').value = settings.ringShape;
@@ -358,6 +362,10 @@ function deleteCustomPreset(id) {
 }
 
 function changeSetting(key, value) {
+  if (key === 'strobe' && value > 0 && !strobeAccepted) {
+    askBeforeStrobe(value);
+    return;
+  }
   activeCustomId = null;
   settings = sanitizeSettings({ ...settings, [key]: value });
   persist();
@@ -383,6 +391,30 @@ function explainAutoHideOnce() {
 
 function syncRingHint() {
   byId('ring-hint').hidden = settings.style !== 'rings' || settings.sound || audioInput.activeKind() !== 'builtin';
+}
+
+function askBeforeStrobe(value) {
+  pendingStrobe = value;
+  byId('strobe').value = settings.strobe;
+  const warning = byId('strobe-warning');
+  if (!warning.hidden) return;
+  warning.hidden = false;
+  byId('strobe-cancel').focus();
+}
+
+function acceptStrobe() {
+  strobeAccepted = true;
+  byId('strobe-warning').hidden = true;
+  changeSetting('strobe', pendingStrobe);
+}
+
+function cancelStrobe() {
+  byId('strobe-warning').hidden = true;
+  syncControls();
+}
+
+function stopStrobe() {
+  if (settings.strobe > 0) changeSetting('strobe', 0);
 }
 
 function calmDown() {
@@ -724,7 +756,10 @@ const KEY_ACTIONS = {
   ' ': togglePause,
   f: toggleFullscreen,
   m: () => maySwitchSoundByKey() && setSound(!settings.sound),
-  h: () => setControlsHidden(!byId('controls').hidden),
+  h: () => {
+    stopStrobe();
+    setControlsHidden(!byId('controls').hidden);
+  },
   ArrowUp: () => nudge('brightness', 1, BRIGHTNESS_KEY_STEP),
   ArrowDown: () => nudge('brightness', -1, BRIGHTNESS_KEY_STEP),
   ArrowRight: () => nudge('speed', 1, SPEED_KEY_STEP),
@@ -782,6 +817,8 @@ function wireControls() {
   stage.addEventListener('dblclick', toggleFullscreen);
   stage.addEventListener('click', showExitControl);
   byId('calm-down').addEventListener('click', calmDown);
+  byId('strobe-ok').addEventListener('click', acceptStrobe);
+  byId('strobe-cancel').addEventListener('click', cancelStrobe);
   byId('record').addEventListener('click', recording.toggle);
   byId('source-start').addEventListener('click', chooseSource);
   byId('source').addEventListener('change', chooseSourceKind);
