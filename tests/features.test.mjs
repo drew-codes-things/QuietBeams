@@ -131,6 +131,13 @@ await check('Laser show: thin beams fan down from the top edge, the limiter slow
   for (const id of ['calm', 'autistic', 'adhd', 'audhd', 'focus']) assert.equal(styleAfterPreset('show', id), 'lasers', id);
 });
 
+await check('the Party summary does not claim there is no strobe now that Party can strobe', () => {
+  const party = PRESETS.find((preset) => preset.id === 'party');
+  assert.equal(party.strobeAllowed, true);
+  assert.ok(!/no strobe/i.test(party.summary), party.summary);
+  assert.match(party.summary, /strobe/i);
+});
+
 await check('Follow the music changes look on phrase changes at most once every 20 seconds, never in silence, and only Party and Seeking turn it on', () => {
   const watcher = createPhraseWatcher();
   const changes = [];
@@ -147,7 +154,10 @@ await check('Follow the music changes look on phrase changes at most once every 
   assert.equal(nextInCycle(['a', 'b', 'c'], 'c'), 'a');
   for (const id of ['party', 'seeking']) assert.equal(settingsFromPreset(id).followMusic, true, id);
   for (const id of ['calm', 'autistic', 'adhd', 'audhd', 'focus']) assert.equal(settingsFromPreset(id).followMusic, false, id);
-  assert.equal(sanitizeSettings({ preset: 'calm', followMusic: true }).followMusic, true);
+  for (const id of ['calm', 'autistic', 'adhd', 'audhd', 'focus']) assert.equal(sanitizeSettings({ preset: id, followMusic: true }).followMusic, false, id);
+  for (const id of ['party', 'seeking']) assert.equal(sanitizeSettings({ preset: id, followMusic: true }).followMusic, true, id);
+  assert.equal(sanitizeSettings({ preset: 'party', followMusic: false }).followMusic, false);
+  for (const entry of sanitizeCustomPresets([{ id: 'a', name: 'Calm plus', settings: { ...settingsFromPreset('calm'), followMusic: true } }])) assert.equal(entry.settings.followMusic, false);
 });
 
 await check('Auto listening level lifts a quiet microphone but never goes past full scale', () => {

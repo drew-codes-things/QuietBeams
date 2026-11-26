@@ -128,6 +128,7 @@ let lastFollowedChangeAt = -Infinity;
 const clockRates = createRateMeter();
 const clockJumps = createJumpBudget();
 
+const presetAllowsFollowMusic = () => findPreset(settings.preset).followMusic === true;
 const currentFade = () => sessionFade((performance.now() - sessionStartedAt) / 1000, sessionMinutes());
 const strobeBannedHere = () => strobeHeldOff || (Boolean(ownSettings) && !findPreset(ownSettings.preset).strobeAllowed);
 const currentLook = () => {
@@ -311,7 +312,7 @@ function tick(timestamp) {
 }
 
 function followTheMusic(elapsedSeconds) {
-  if (!settings.followMusic || settings.predictable || isFollowing()) return;
+  if (!settings.followMusic || !presetAllowsFollowMusic() || settings.predictable || isFollowing()) return;
   if (!phraseChanged(phraseWatcher, scene.reaction.level, elapsedSeconds)) return;
   settings = sanitizeSettings({ ...settings, motion: nextInCycle(MOTIONS, settings.motion), palette: nextInCycle(AUTO_PALETTES, settings.palette) });
   activeCustomId = null;
@@ -417,6 +418,7 @@ function syncControls() {
   audio.setVolume(settings.volume);
   lockFollowedControls();
   byId('strobe').disabled = isFollowing() || !findPreset(settings.preset).strobeAllowed;
+  byId('follow-music').disabled = !presetAllowsFollowMusic();
   together.notifyChange();
 }
 

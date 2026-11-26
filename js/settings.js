@@ -59,6 +59,7 @@ export function sanitizeSettings(raw) {
     clean[field] = snapped === null ? base[field] : snapped;
   }
   for (const field of BOOLEAN_FIELDS) clean[field] = typeof source[field] === 'boolean' ? source[field] : base[field];
+  clean.followMusic = clean.followMusic && findPreset(clean.preset).followMusic === true;
   clean.palette = isKnownKey(PALETTES, source.palette) ? source.palette : base.palette;
   clean.motion = typeof source.motion === 'string' && MOTIONS.includes(source.motion) ? source.motion : base.motion;
   clean.style = typeof source.style === 'string' && STYLES.includes(source.style) ? source.style : base.style;

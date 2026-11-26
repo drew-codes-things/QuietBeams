@@ -463,6 +463,23 @@ await check('strobe: off by default, warns before the first use, only in Party a
   assert.equal(await strobe(), 0, 'H left the strobe on');
 });
 
+await check('follow the music: the switch works on Party and Seeking only and cannot be forced on elsewhere', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  const state = () => evaluate("({ checked: document.getElementById('follow-music').checked, disabled: document.getElementById('follow-music').disabled })");
+  for (const id of ['calm', 'autistic', 'adhd', 'audhd', 'focus']) {
+    await evaluate(`document.querySelector('#presets [data-preset=${id}]').click(); true`);
+    assert.deepEqual(await state(), { checked: false, disabled: true }, id);
+  }
+  for (const id of ['party', 'seeking']) {
+    await evaluate(`document.querySelector('#presets [data-preset=${id}]').click(); true`);
+    assert.deepEqual(await state(), { checked: true, disabled: false }, id);
+  }
+  await evaluate("document.querySelector('#presets [data-preset=calm]').click(); true");
+  await evaluate("quietBeamsTest.prepare({ preset: 'calm', followMusic: true }); true");
+  assert.deepEqual(await state(), { checked: false, disabled: true }, 'forced on Calm');
+});
+
 await check('strobe: the flash stays inside the brightness cap', async () => {
   await evaluate('localStorage.clear()');
   await open(DESKTOP);
