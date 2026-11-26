@@ -500,6 +500,31 @@ await check('clear controls: digit keys and H do nothing to the page behind an o
   assert.equal(await evaluate("document.getElementById('strobe-warning').hidden"), false);
 });
 
+await check('clear controls: H still stops the strobe while the Music dialog is open and leaves the page alone', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  await evaluate('quietBeamsTest.setLowPower(true)');
+  await evaluate("document.querySelector('#presets [data-preset=party]').click(); document.getElementById('adjust-toggle').click(); true");
+  await sleep(500);
+  await evaluate("(() => { const strobe = document.getElementById('strobe'); strobe.value = '1'; strobe.dispatchEvent(new Event('input')); document.getElementById('strobe-ok').click(); return true; })()");
+  await evaluate("document.getElementById('adjust-close').click(); true");
+  await sleep(500);
+  const flashes = () => evaluate('quietBeamsTest.strobeFlashes()');
+  const before = await flashes();
+  for (let attempt = 0; attempt < 100 && (await flashes()) - before < 2; attempt += 1) await sleep(100);
+  assert.ok((await flashes()) - before >= 2, 'the strobe never flashed');
+  await evaluate("document.getElementById('music-open').click(); true");
+  assert.equal(await evaluate("document.getElementById('start').hidden"), false);
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true })); true");
+  await sleep(300);
+  const mark = await flashes();
+  await sleep(3000);
+  assert.equal(await flashes() - mark, 0, 'the strobe kept flashing behind the dialog');
+  assert.equal(await evaluate("Number(document.getElementById('strobe').value)"), 0);
+  assert.equal(await evaluate("document.getElementById('controls').hidden"), false, 'H hid the controls behind the dialog');
+  assert.equal(await evaluate("document.getElementById('start').hidden"), false);
+});
+
 await check('clear controls: H stops the strobe from a dropdown but still types in a text box', async () => {
   await evaluate('localStorage.clear()');
   await open(DESKTOP);

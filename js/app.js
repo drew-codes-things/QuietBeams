@@ -268,6 +268,7 @@ function followPlaying(playing) {
 }
 
 function startFollowing() {
+  if (!byId('strobe-warning').hidden) closeStrobeWarning();
   consentBeforeFollowing = strobeAccepted;
   strobeAccepted = false;
   clockJumps.reset();
@@ -282,7 +283,7 @@ function stopFollowing() {
   if (strobeAsksConsentOnly && !byId('strobe-warning').hidden) closeStrobeWarning();
   strobeAccepted = consentBeforeFollowing;
   if (!ownSettings) return;
-  settings = sanitizeSettings(withOwnLocalFields(ownSettings));
+  settings = sanitizeSettings({ ...withOwnLocalFields(ownSettings), strobe: 0 });
   ownSettings = null;
   pausedByUser = false;
   persist();
@@ -985,9 +986,13 @@ function handleKey(event) {
     keepTabInside(event, modal);
     return;
   }
-  if (modal) return;
   const target = event.target;
   const unmodified = !event.ctrlKey && !event.metaKey && !event.altKey;
+  if (modal) {
+    const inTextBox = target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox';
+    if (event.key.toLowerCase() === 'h' && unmodified && !inTextBox) stopStrobe();
+    return;
+  }
   if (event.key.toLowerCase() === 'h' && unmodified && target instanceof HTMLSelectElement) {
     stopStrobe();
     return;
