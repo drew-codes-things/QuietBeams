@@ -17,6 +17,8 @@ const WORST_SWEEP_PHASE_SECONDS = 14;
 const THIN_WAVE_SECONDS = 20;
 const THIN_WAVE_CELL_SIZES = [10, 8];
 const LATE_WAVE_SKIP_SECONDS = 20;
+const LATER_WAVE_SKIP_SECONDS = 60;
+const SLIDER_JUMP_SECONDS = 1.5;
 const LATE_WAVE_CELL_SIZES = [8];
 const PORTRAIT_VIEWPORTS = [[360, 740], [390, 844], [540, 960], [768, 1024], [1080, 1920]].map(([width, height]) => ({ width, height, deviceScaleFactor: 1, mobile: false }));
 
@@ -62,6 +64,19 @@ add('wave at thickness 0.5 on a 1920x1080 stage', thinWave, { ...thinWaveOptions
 for (const thickness of [0.9, 1, 1.2]) {
   add(`wave at thickness ${thickness}, recording 9:16 from 1280x720, 20 to 40 s`, { ...partyMaximum, motion: 'wave', thickness }, { record: 'vertical', skipSeconds: LATE_WAVE_SKIP_SECONDS, seconds: THIN_WAVE_SECONDS, cellSizes: LATE_WAVE_CELL_SIZES });
 }
+
+for (const thickness of [1.2, 1.3]) {
+  add(`wave at thickness ${thickness}, recording 9:16 from 1280x720, 60 to 80 s`, { ...partyMaximum, motion: 'wave', thickness }, { record: 'vertical', skipSeconds: LATER_WAVE_SKIP_SECONDS, seconds: THIN_WAVE_SECONDS, cellSizes: LATE_WAVE_CELL_SIZES });
+}
+
+const jumpingThickness = { ...partyMaximum, motion: 'wave', thickness: 1.2 };
+add('wave at thickness jumping between 1.2 and 1.3 every 1.5 s, recording 9:16 from 1280x720', jumpingThickness, {
+  record: 'vertical',
+  skipSeconds: LATE_WAVE_SKIP_SECONDS,
+  seconds: THIN_WAVE_SECONDS,
+  cellSizes: LATE_WAVE_CELL_SIZES,
+  changes: `(t) => (Math.abs(t / ${SLIDER_JUMP_SECONDS} - Math.round(t / ${SLIDER_JUMP_SECONDS})) < 1e-3 ? ({ ...${JSON.stringify(jumpingThickness)}, thickness: Math.round(t / ${SLIDER_JUMP_SECONDS}) % 2 ? 1.3 : 1.2 }) : null)`,
+});
 
 const results = [];
 let failures = 0;

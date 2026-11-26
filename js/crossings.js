@@ -1,7 +1,7 @@
 export const LIMITER_COLUMNS = 64;
 export const LIMITER_ROWS = 36;
 const CELLS = LIMITER_COLUMNS * LIMITER_ROWS;
-const FULL_WIDTH_THICKNESS = 1.25;
+const FULL_WIDTH_THICKNESS = 1.5;
 const DEFAULT_ASPECT = 16 / 9;
 const BEAM_REACH = 2.1;
 const MAX_JUMP = 0.4;
