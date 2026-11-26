@@ -1,5 +1,5 @@
 import { LIMITS, MOTIONS, STYLES, clampStep, createScene, setScreenAspects, stepScene } from './engine.js';
-import { PALETTES, PALETTE_LABELS, MOTION_LABELS, PRESETS, REDUCED_MOTION_PRESET_ID, STYLE_LABELS, RING_SHAPE_LABELS } from './presets.js';
+import { PALETTES, PALETTE_LABELS, MOTION_LABELS, PRESETS, PRESET_BUTTON_ORDER, REDUCED_MOTION_PRESET_ID, STYLE_LABELS, RING_SHAPE_LABELS } from './presets.js';
 import { resizeKeepingPicture, trailAlpha } from './render.js';
 import { createRenderer } from './renderer.js';
 import { createAudio } from './audio.js';
@@ -195,7 +195,8 @@ function tick(timestamp) {
 
 function renderPresetButtons() {
   const container = byId('presets');
-  PRESETS.forEach((preset, index) => {
+  PRESET_BUTTON_ORDER.map((id) => PRESETS.findIndex((preset) => preset.id === id)).forEach((index) => {
+    const preset = PRESETS[index];
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.preset = preset.id;

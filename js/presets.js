@@ -81,7 +81,18 @@ export const PRESETS = Object.freeze([
     background: [6, 4, 12], soundKind: 'pad',
     reaction: 0.6, particles: true, warmth: 0, predictable: false,
   },
+  {
+    id: 'audhd',
+    label: 'AuDHD',
+    summary: 'Soft and predictable like Autistic, with a little slow, regular change to hold attention.',
+    speed: 0.4, brightness: 0.32, palette: 'cool', beams: 4, motion: 'sweep',
+    pulseHz: 0.25, pulseDepth: 0.06, softness: 1.6, hueRate: 0.004,
+    background: [14, 18, 24], soundKind: 'pad',
+    reaction: 0.35, particles: false, warmth: 0.2, predictable: false,
+  },
 ]);
+
+export const PRESET_BUTTON_ORDER = Object.freeze(['calm', 'autistic', 'adhd', 'audhd', 'focus', 'seeking', 'party']);
 
 export const STYLE_LABELS = Object.freeze({
   lasers: 'Lasers',

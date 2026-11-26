@@ -28,7 +28,7 @@ It is a comfort tool, not a treatment. Read [RESEARCH.md](RESEARCH.md) for the s
 
 - **Three picture styles.** Lasers (slow soft beams), Ambient wallpaper (flowing colour fields, optional picture of your own) and Ring bars (a glowing, mirrored spectrum ring around an optional centre picture, or a mirrored full width bar or a centre line).
 - **Follows your music, gently.** The light reacts to bass, loudness and treble from the built-in sound, your microphone, the sound of a tab or computer, or a music file. The reaction is smoothed, hard capped and never beats like a strobe.
-- **Presets for how you feel.** Calm, Autistic, ADHD, Focus, Seeking and Party, each with a plain explanation of why it is set that way.
+- **Presets for how you feel.** Calm, Autistic, ADHD, AuDHD, Focus, Seeking and Party, each with a plain explanation of why it is set that way.
 - **Controls that help.** Reaction strength, warmth, beam thickness, motion amount, background dimness (down to pure black), Predictable mode, Freeze colours, a sound volume limit, a session timer with a soft fade-out, a Focus timer with gentle cues, a Calm down button, Hide all, and your own saved presets.
 - **Record a clip.** Record the picture and sound in the page as MP4 or WebM, 9:16, 1:1, 16:9 or the window size, and download or share it. Nothing is uploaded.
 - **Phones and tablets.** Touch targets of 44 px, a bottom sheet for the settings, safe areas, lighter drawing on small or slow devices, and a full screen fallback for iPhone.
@@ -40,6 +40,7 @@ It is a comfort tool, not a treatment. Read [RESEARCH.md](RESEARCH.md) for the s
 | Calm | 0.2 | 0.3 | Ocean | 4 | Sweep | 0.2 | Winding down or sleep |
 | Autistic | 0.25 | 0.28 | Cool muted | 3 | Sweep | 0.15 | Low stimulation, predictable, soft and muted |
 | ADHD | 0.6 | 0.5 | Ember and teal | 6 | Drift | 0.5 | Gentle, always changing movement with a steady soft rhythm |
+| AuDHD | 0.4 | 0.32 | Cool muted | 4 | Sweep | 0.35 | Soft and predictable, with a little slow, regular change |
 | Focus | 0.3 | 0.35 | Warm glow | 3 | Wave | 0.2 | Dim, warm and mostly steady background light |
 | Seeking | 0.9 | 0.65 | Aurora | 10 | Orbit | 0.6 | Richer and livelier, still smooth |
 | Party | 1.2 | 0.75 | Vivid | 12 | Fan | 0.6 | Bright, colourful and rhythmic, capped under the flash limit |
@@ -102,7 +103,7 @@ Nothing here flashes more than 3 times a second, and the safety layer applies to
 
 ## Keys
 
-Space pause, F full screen, 1 to 6 presets, arrow keys speed and brightness, M sound, H hide controls. Holding a key acts once, and the arrow keys are the only keys that repeat.
+Space pause, F full screen, 1 to 7 presets, arrow keys speed and brightness, M sound, H hide controls. Holding a key acts once, and the arrow keys are the only keys that repeat.
 
 ## Run
 

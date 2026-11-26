@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIMITS, STYLES, srgbToLinear, createScene, stepScene, buildFrame, estimateLuminance, effectiveBrightness } from '../js/engine.js';
-import { PALETTES, PRESETS } from '../js/presets.js';
+import { PALETTES, PRESETS, PRESET_BUTTON_ORDER } from '../js/presets.js';
 import { resolveLook, sanitizeSettings, settingsFromPreset, addCustomPreset, sanitizeCustomPresets, MAX_CUSTOM_PRESETS } from '../js/settings.js';
 import { createFeatureReader, describeDisplayAudioSupport, resampleSpectrum } from '../js/analysis.js';
 import { SourceError, SourceSupersededError, createAudioInput } from '../js/audioinput.js';
@@ -82,6 +82,29 @@ for (const [signalName, featuresAt] of Object.entries(signals)) {
     }
   }
 }
+
+await check('AuDHD sits between Autistic and ADHD, is key 7, follows ADHD on the bar and stays inside the same safety bounds', () => {
+  const byId = Object.fromEntries(PRESETS.map((preset) => [preset.id, preset]));
+  const audhd = byId.audhd;
+  assert.ok(audhd, 'no AuDHD preset');
+  assert.equal(PRESETS.indexOf(audhd) + 1, 7);
+  assert.equal(PRESET_BUTTON_ORDER[PRESET_BUTTON_ORDER.indexOf('adhd') + 1], 'audhd');
+  assert.deepEqual([...PRESET_BUTTON_ORDER].sort(), PRESETS.map((preset) => preset.id).sort());
+  for (const key of ['speed', 'beams', 'reaction']) {
+    assert.ok(audhd[key] > byId.autistic[key] && audhd[key] < byId.adhd[key], `${key} ${audhd[key]} is not between Autistic and ADHD`);
+  }
+  assert.ok(audhd.brightness <= byId.adhd.brightness && audhd.pulseDepth <= byId.adhd.pulseDepth && audhd.pulseHz <= byId.adhd.pulseHz);
+  assert.equal(audhd.motion, 'sweep');
+  assert.equal(audhd.particles, false);
+  for (const [name, features] of Object.entries(signals)) {
+    for (const settings of [settingsFromPreset('audhd'), { ...settingsFromPreset('audhd'), speed: LIMITS.speed.max, brightness: LIMITS.brightness.max, beams: LIMITS.beams.max, reaction: 1 }]) {
+      const { series, highestBrightness } = simulate(settings, features);
+      assert.ok(worstFlashesPerSecond(series, FRAMES_PER_SECOND, WCAG_LUMINANCE_STEP) <= MAX_FLASHES_PER_SECOND, name);
+      assert.ok(worstFlashesPerSecond(series, FRAMES_PER_SECOND, STRICT_STEP) <= STRICT_MAX_FLASHES, `${name} strict`);
+      assert.ok(highestBrightness <= LIMITS.brightness.max + 1e-9, `${name} brightness ${highestBrightness}`);
+    }
+  }
+});
 
 await check('the reaction at full strength raises brightness by at most 20 percent and speed by at most 30 percent', () => {
   const look = resolveLook({ ...settingsFromPreset('calm'), reaction: 1 });
