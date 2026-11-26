@@ -480,6 +480,33 @@ await check('follow the music: the switch works on Party and Seeking only and ca
   assert.deepEqual(await state(), { checked: false, disabled: true }, 'forced on Calm');
 });
 
+await check('strobe: a saved strobe is off after a reload, and a saved preset with a strobe asks first', async () => {
+  const partyStrobe = { ...settingsFromPreset('party'), strobe: 1 };
+  const custom = [{ id: 'custom-a', name: 'Rave', settings: partyStrobe }];
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  await evaluate(`localStorage.setItem('quiet-beams.settings.v1', ${JSON.stringify(JSON.stringify(partyStrobe))}); localStorage.setItem('quiet-beams.custom.v1', ${JSON.stringify(JSON.stringify(custom))}); true`);
+  await open(DESKTOP);
+  const flashes = () => evaluate('quietBeamsTest.strobeFlashes()');
+  const warningShown = () => evaluate("!document.getElementById('strobe-warning').hidden");
+  const strobe = () => evaluate("Number(document.getElementById('strobe').value)");
+  const flashesBefore = await flashes();
+  await sleep(4000);
+  assert.equal(await strobe(), 0, 'the saved strobe was restored');
+  assert.equal(await flashes() - flashesBefore, 0, 'the saved strobe flashed with no warning');
+  assert.equal(await warningShown(), false);
+  await evaluate("document.querySelector('#custom-presets [data-custom]').click(); true");
+  assert.equal(await warningShown(), true, 'no warning for a saved preset with a strobe');
+  assert.equal(await strobe(), 0, 'the strobe came on before OK');
+  await evaluate("document.getElementById('strobe-ok').click(); true");
+  assert.equal(await strobe(), 1);
+  assert.equal(await warningShown(), false);
+  await evaluate("document.querySelector('#presets [data-preset=calm]').click(); true");
+  await evaluate("document.querySelector('#custom-presets [data-custom]').click(); true");
+  assert.equal(await warningShown(), false, 'asked a second time after OK');
+  assert.equal(await strobe(), 1);
+});
+
 await check('strobe: the flash stays inside the brightness cap', async () => {
   await evaluate('localStorage.clear()');
   await open(DESKTOP);

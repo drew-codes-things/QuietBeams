@@ -90,6 +90,7 @@ const sourceBitmaps = { background: null };
 const savedSettings = loadSettings();
 let settings = savedSettings || settingsFromPreset(reducedMotionQuery.matches ? REDUCED_MOTION_PRESET_ID : undefined);
 settings.sound = false;
+settings.strobe = 0;
 let customPresets = loadCustomPresets();
 let activeCustomId = null;
 let paused = reducedMotionQuery.matches;
@@ -130,7 +131,10 @@ const clockJumps = createJumpBudget();
 
 const presetAllowsFollowMusic = () => findPreset(settings.preset).followMusic === true;
 const currentFade = () => sessionFade((performance.now() - sessionStartedAt) / 1000, sessionMinutes());
-const strobeBannedHere = () => strobeHeldOff || (Boolean(ownSettings) && !findPreset(ownSettings.preset).strobeAllowed);
+const ownPresetBansStrobe = () => Boolean(ownSettings) && !findPreset(ownSettings.preset).strobeAllowed;
+const strobeAwaitsConsent = () => Boolean(ownSettings) && !strobeAccepted;
+const strobeBannedHere = () => strobeHeldOff || ownPresetBansStrobe() || strobeAwaitsConsent();
+const offersStrobeConsent = () => isFollowing() && settings.strobe > 0 && !strobeHeldOff && !ownPresetBansStrobe() && !strobeAccepted;
 const currentLook = () => {
   const look = resolveLook(settings, { reducedMotion: reducedMotionQuery.matches, fade: currentFade() });
   return { ...look, strobe: strobeBannedHere() ? 0 : look.strobe, lowPower };
@@ -419,6 +423,8 @@ function syncControls() {
   lockFollowedControls();
   byId('strobe').disabled = isFollowing() || !findPreset(settings.preset).strobeAllowed;
   byId('follow-music').disabled = !presetAllowsFollowMusic();
+  byId('together-strobe-note').hidden = !offersStrobeConsent();
+  byId('together-strobe-allow').hidden = !offersStrobeConsent();
   together.notifyChange();
 }
 
@@ -449,10 +455,12 @@ function chooseCustomPreset(id) {
   const entry = customPresets.find((candidate) => candidate.id === id);
   if (!entry) return;
   activeCustomId = id;
-  settings = { ...entry.settings, sound: settings.sound };
+  const wantsStrobe = entry.settings.strobe > 0 && findPreset(entry.settings.preset).strobeAllowed && !strobeAccepted;
+  settings = { ...entry.settings, sound: settings.sound, strobe: wantsStrobe ? 0 : entry.settings.strobe };
   persist();
   syncControls();
   syncSound();
+  if (wantsStrobe) askBeforeStrobe(entry.settings.strobe);
 }
 
 function saveCustomPreset() {
@@ -519,7 +527,8 @@ function askBeforeStrobe(value) {
 function acceptStrobe() {
   strobeAccepted = true;
   byId('strobe-warning').hidden = true;
-  changeSetting('strobe', pendingStrobe);
+  if (isFollowing()) syncControls();
+  else changeSetting('strobe', pendingStrobe);
 }
 
 function cancelStrobe() {
@@ -528,8 +537,14 @@ function cancelStrobe() {
 }
 
 function stopStrobe() {
-  if (isFollowing()) strobeHeldOff = true;
-  else if (settings.strobe > 0) changeSetting('strobe', 0);
+  if (!isFollowing()) {
+    if (settings.strobe > 0) changeSetting('strobe', 0);
+    return;
+  }
+  strobeHeldOff = true;
+  ownSettings = { ...ownSettings, strobe: 0 };
+  persist();
+  syncControls();
 }
 
 function calmDown() {
@@ -964,6 +979,7 @@ function wireControls() {
   byId('calm-down').addEventListener('click', calmDown);
   byId('strobe-ok').addEventListener('click', acceptStrobe);
   byId('strobe-cancel').addEventListener('click', cancelStrobe);
+  byId('together-strobe-allow').addEventListener('click', () => askBeforeStrobe(settings.strobe));
   byId('record').addEventListener('click', recording.toggle);
   byId('source-start').addEventListener('click', chooseSource);
   byId('source').addEventListener('change', chooseSourceKind);

@@ -433,23 +433,58 @@ async function startHostingOnPhone() {
   await waitUntil(host, "document.getElementById('together-chip').textContent === 'Watching together, 1 person'", 'hosting on a phone');
 }
 
-await check('strobe at Party maximums on the host reaches a Party follower but never a Calm follower', async () => {
-  const partyStrobe = { ...settingsFromPreset('party'), style: 'show', speed: LIMITS.speed.max, brightness: LIMITS.brightness.max, beams: LIMITS.beams.max, reaction: LIMITS.reaction.max, strobe: 1 };
-  const flashesOver = async (page, milliseconds) => {
-    const before = await page('quietBeamsTest.strobeFlashes()');
-    await sleep(milliseconds);
-    return (await page('quietBeamsTest.strobeFlashes()')) - before;
-  };
+const partyStrobe = { ...settingsFromPreset('party'), style: 'show', speed: LIMITS.speed.max, brightness: LIMITS.brightness.max, beams: LIMITS.beams.max, reaction: LIMITS.reaction.max };
+const flashesOver = async (page, milliseconds) => {
+  const before = await page('quietBeamsTest.strobeFlashes()');
+  await sleep(milliseconds);
+  return (await page('quietBeamsTest.strobeFlashes()')) - before;
+};
+const turnStrobeOn = async (page) => {
+  await page("(() => { const strobe = document.getElementById('strobe'); strobe.value = '1'; strobe.dispatchEvent(new Event('input')); return true; })()");
+  await page("document.getElementById('strobe-ok').click(); true");
+  await waitUntil(page, "Number(document.getElementById('strobe').value) === 1", 'the strobe turning on');
+};
+const noteShown = (page) => page("!document.getElementById('together-strobe-note').hidden");
+
+await check('strobe at Party maximums on the host reaches a Party follower only after it allows it, and never a Calm follower', async () => {
   for (const [ownPreset, shouldStrobe] of [['calm', false], ['party', true]]) {
     const code = await startHosting(partyStrobe);
+    await turnStrobeOn(host);
     await joinAsFollower(code, { storedSettings: settingsFromPreset(ownPreset) });
     await waitUntil(follower, "Number(document.getElementById('strobe').value) === 1", `${ownPreset} follower receiving the strobe setting`, 15000);
-    const [hostFlashes, followerFlashes] = await Promise.all([flashesOver(host, 6000), flashesOver(follower, 6000)]);
+    const hostFlashes = await flashesOver(host, 4000);
     assert.ok(hostFlashes >= 2, `host flashed ${hostFlashes} times`);
-    if (shouldStrobe) assert.ok(followerFlashes >= 2, `Party follower flashed ${followerFlashes} times`);
-    else assert.equal(followerFlashes, 0, 'a Calm follower strobed');
+    assert.equal(await flashesOver(follower, 4000), 0, `a ${ownPreset} follower strobed with no consent`);
+    assert.equal(await follower("!document.getElementById('strobe-warning').hidden"), false, 'the warning opened by itself');
+    assert.equal(await noteShown(follower), shouldStrobe, `${ownPreset} note`);
+    if (shouldStrobe) {
+      assert.match(await follower("document.getElementById('together-strobe-note').textContent"), /The host turned on the strobe\. It is off on this device\./);
+      await follower("document.getElementById('together-strobe-allow').click(); true");
+      assert.equal(await follower("!document.getElementById('strobe-warning').hidden"), true, 'Allow strobe here did not open the warning');
+      assert.equal(await flashesOver(follower, 3000), 0, 'the strobe came on before OK');
+      await follower("document.getElementById('strobe-ok').click(); true");
+      assert.ok(await flashesOver(follower, 6000) >= 2, 'the allowed strobe never flashed');
+      assert.equal(await noteShown(follower), false);
+    }
     await leaveBoth();
   }
+});
+
+await check('H on a follower keeps the strobe off after following ends', async () => {
+  const code = await startHosting(partyStrobe);
+  await turnStrobeOn(host);
+  await openPage(followerBrowser, { storedSettings: settingsFromPreset('party') });
+  await turnStrobeOn(follower);
+  await follower(`location.hash = '#sync=${code}'; true`);
+  await waitUntil(follower, "document.getElementById('together-chip').textContent === 'Watching together, 2 people'", 'joining');
+  await waitUntil(follower, "document.getElementById('strobe').disabled", 'following locks the strobe slider');
+  assert.ok(await flashesOver(follower, 6000) >= 2, 'the consenting follower did not strobe');
+  await follower("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true })); true");
+  assert.equal(await flashesOver(follower, 3000), 0, 'H did not stop the strobe while following');
+  await host("document.getElementById('together-leave').click(); true");
+  await waitUntil(follower, "document.getElementById('together-bar').hidden", 'the follower leaving');
+  assert.equal(await follower("Number(document.getElementById('strobe').value)"), 0, 'the strobe came back when following ended');
+  assert.equal(await flashesOver(follower, 4000), 0, 'the strobe flashed again after following ended');
 });
 
 await check('no console errors or exceptions on either page', async () => {
