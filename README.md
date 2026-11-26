@@ -27,7 +27,7 @@ Quiet Beams is a static website: plain HTML, CSS and JavaScript on Canvas 2D, no
 It is a comfort tool, not a treatment. Read [RESEARCH.md](RESEARCH.md) for the sources behind each preset and the flash-safety limits.
 
 - **Three picture styles.** Lasers (slow soft beams), Ambient wallpaper (flowing colour fields, optional picture of your own) and Ring bars (a glowing, mirrored spectrum ring around an optional centre picture, or a mirrored full width bar or a centre line).
-- **Follows your music, gently.** The light reacts to bass, loudness and treble from the built-in sound, your microphone, the sound of a tab or computer, or a music file. The reaction is smoothed, hard capped and never beats like a strobe.
+- **Follows your music, gently.** The light reacts to bass, loudness and treble from the built-in sound, your microphone, the sound of a tab or computer, or a music file. The reaction is smoothed, hard capped and never beats like a strobe. An optional Follow the music switch, for Party and Seeking only, also changes the pattern and colours gently when the music changes.
 - **Presets for how you feel.** Calm, Autistic, ADHD, AuDHD, Focus, Seeking and Party, each with a plain explanation of why it is set that way.
 - **Controls that help.** Reaction strength, warmth, beam thickness, motion amount, background dimness (down to pure black), Predictable mode, Freeze colours, a sound volume limit, a session timer with a soft fade-out, a Focus timer with gentle cues, a Calm down button, Hide all, and your own saved presets.
 - **Watch together (optional).** Press Watch together to get a room code and a link. Anyone who opens the link sees the same show at the same time, drawn on their own device with their own safety limits. Off until you start it.
@@ -81,7 +81,7 @@ Press **Watch together** on the bar, or **Host a shared show** on the start scre
 |---|---|
 | Preset, colours, motion, beams, speed, brightness and the other look sliders, picture style, ring options and the strobe setting | Sound, the microphone, shared tab sound, music files and the music reactions |
 | Play and pause, and the scene clock, so the beams are in the same place | Pictures, volume, reaction strength, hide and full screen |
-| Follow the music changes made by the host (the follower's own Follow the music stays off while following) | Every safety limit: the flash limiter, the brightness caps, the reduced motion setting and the strobe ban of the follower's own preset, so a follower whose own preset is Calm, Autistic, ADHD, AuDHD or Focus never strobes, and H stops the strobe on that device |
+| Follow the music changes made by the host (the follower's own Follow the music stays off while following) | Every safety limit: the flash limiter, the brightness caps, the reduced motion setting and the strobe ban of the follower's own preset, so a follower whose own preset is Calm, Autistic, ADHD, AuDHD or Focus never strobes. Even a Party or Seeking follower keeps the strobe off until it presses Allow strobe here and accepts the seizure warning on that device, and H stops the strobe on that device and keeps it off after following ends |
 
 Each device draws the picture itself; the relay only passes a few numbers from the host to the others and never a picture. While you follow someone, your own look settings are paused and greyed out, and come back when you press **Stop following** (or **Calm down**, which also stops following). A follower whose device asks for reduced motion stays paused until they press Play themselves. A device that is too slow to keep exact time with the host follows the look, play and pause only, and says so. When music plays, the light can differ a little because each device follows its own sound.
 
@@ -108,7 +108,7 @@ The app shows which format your browser will give before you record. Posting: do
 
 Nothing here flashes more than 3 times a second, and the safety layer applies to every style and every sound input:
 
-- the strobe is off by default and only available in Party and Seeking; Calm, Autistic, ADHD, AuDHD and Focus force it to 0, and so does the system reduced motion setting. Turning it on the first time shows a seizure warning with OK and Cancel. It flashes at most once a second, preferably on a beat, and while it is on the beam limiter allows one pass fewer at every spot, so a spot never sees more than 3 flashes a second from beams and strobe together. Calm down and the H key turn it off;
+- the strobe is off by default and only available in Party and Seeking; Calm, Autistic, ADHD, AuDHD and Focus force it to 0, and so does the system reduced motion setting. Turning it on shows a seizure warning with OK and Cancel the first time on each visit to the page (a saved strobe is switched off when the page loads, and a saved preset with a strobe asks first). Escape closes the warning like Cancel. The flash never goes above the brightness setting. It flashes at most once a second, preferably on a beat, and while it is on the beam limiter allows one pass fewer at every spot, so a spot never sees more than 3 flashes a second from beams and strobe together. Calm down and the H key turn it off;
 - apart from the strobe there are only slow eased changes, and style, preset, palette and motion changes crossfade;
 - the audio reaction is smoothed with an attack and a release, rate limited, and capped (the reaction setting scales the beam brightness setting by at most 20 percent, which is a larger step in light output because the screen is not linear, and every pixel is then hard capped at the brightness setting);
 - trails are normalised for frame time, so brightness is the same at 30, 60, 144 and 240 frames per second, and long frames are clipped;
@@ -119,7 +119,7 @@ Nothing here flashes more than 3 times a second, and the safety layer applies to
 
 ## Keys
 
-Space pause, F full screen, 1 to 7 presets, arrow keys speed and brightness, M sound, H hide controls. Holding a key acts once, and the arrow keys are the only keys that repeat.
+Space pause, F full screen, 1 to 7 presets, arrow keys speed and brightness, M sound, H hide controls and stop the strobe (not while typing in a box). Holding a key acts once, and the arrow keys are the only keys that repeat.
 
 ## Run
 
