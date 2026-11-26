@@ -368,6 +368,15 @@ await check('each IPv4 address keeps its own limits', () => withRelay({ maxConne
   assert.equal((await from('203.0.113.9')).refused, 429);
 }));
 
+await check('every form of an IPv4 mapped IPv6 address shares the limits of its IPv4 address', () => withRelay({ maxConnectionsPerIp: 1 }, async ({ open }) => {
+  const from = (address) => open({ headers: { 'X-Forwarded-For': address } });
+  assert.ok(!(await from('198.51.100.1')).refused);
+  assert.equal((await from('::ffff:198.51.100.1')).refused, 429, 'dotted mapped form');
+  assert.equal((await from('::ffff:c633:6401')).refused, 429, 'hex mapped form');
+  assert.ok(!(await from('::ffff:c633:6402')).refused, 'a different IPv4 address in hex form');
+  assert.ok(!(await from('::ffff:198.51.100.3')).refused, 'a different IPv4 address in dotted form');
+}));
+
 await check('the count line reports how many distinct addresses were seen', () => withRelay({}, async ({ open, relay, logs }) => {
   await open({ headers: { 'X-Forwarded-For': '203.0.113.1' } });
   await open({ headers: { 'X-Forwarded-For': '203.0.113.2' } });

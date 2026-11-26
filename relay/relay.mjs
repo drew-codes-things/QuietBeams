@@ -57,9 +57,26 @@ function expandIpv6(address) {
   return [...headGroups, ...Array(missing).fill('0'), ...tailGroups];
 }
 
+const MAPPED_IPV4_PREFIX = /^(?:0{1,4}:){5}ffff$/i;
+const MAPPED_DOTTED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
+const HEX_GROUP_BASE = 16;
+const BYTE_SHIFT = 8;
+
+function mappedIpv4Of(plain) {
+  const dotted = MAPPED_DOTTED.exec(plain);
+  if (dotted) return dotted[1];
+  const groups = expandIpv6(plain);
+  if (groups.length !== IPV6_GROUPS || plain.includes('.') || !MAPPED_IPV4_PREFIX.test(groups.slice(0, 6).join(':'))) return null;
+  const [high, low] = groups.slice(6).map((group) => parseInt(group, HEX_GROUP_BASE));
+  return [high >> BYTE_SHIFT, high & 0xff, low >> BYTE_SHIFT, low & 0xff].join('.');
+}
+
 function limitKeyFor(address) {
   const plain = address.split('%')[0];
-  if (!isIPv6(plain) || plain.includes('.')) return address;
+  if (!isIPv6(plain)) return address;
+  const mapped = mappedIpv4Of(plain);
+  if (mapped) return mapped;
+  if (plain.includes('.')) return address;
   const prefix = expandIpv6(plain).slice(0, IPV6_PREFIX_GROUPS).map((group) => group.padStart(IPV6_GROUP_DIGITS, '0').toLowerCase());
   return `${prefix.join(':')}::/64`;
 }
