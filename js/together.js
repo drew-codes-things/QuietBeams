@@ -8,6 +8,7 @@ const HEARTBEAT_MS = 1000;
 const PING_MS = 5000;
 const SEND_GAP_MS = 200;
 const COPIED_NOTE_MS = 3000;
+const NOTICE_VISIBLE_MS = 10000;
 const MESSAGES = Object.freeze({
   connecting: 'Connecting to the watch together service...',
   unavailable: 'Watch together is not available right now: the sync service could not be reached. Everything else works as normal.',
@@ -32,7 +33,7 @@ const ERROR_TEXT = Object.freeze({
   invalid: 'Something went wrong. Try again.',
 });
 
-export function createTogether({ byId, hostState, followSettings, followPlaying, startFollowing, stopFollowing, onRoleChange, location = globalThis.location, history = globalThis.history }) {
+export function createTogether({ byId, hostState, followSettings, followPlaying, startFollowing, stopFollowing, onRoleChange, onLinkJoinFailed = () => {}, location = globalThis.location, history = globalThis.history }) {
   let connection = null;
   let wanted = null;
   let role = null;
@@ -44,16 +45,35 @@ export function createTogether({ byId, hostState, followSettings, followPlaying,
   let pingSentAt = null;
   let latency = createLatencyEstimator();
   let copiedTimer = null;
+  let noticeTimer = null;
+  let joiningFromLink = false;
   const mayAcceptClock = createRateLimiter(CLOCK_ACCEPT_GAP_MS);
   const settingsGate = createLatestGate(SETTINGS_APPLY_GAP_MS, (settings) => followSettings(settings));
   const playingGate = createLatestGate(PLAYING_APPLY_GAP_MS, (playing) => followPlaying(playing));
   let received = 0;
   let lookOnly = false;
 
-  const report = (text) => { byId('together-status').textContent = text; };
+  function report(text) {
+    byId('together-status').textContent = text;
+    byId('together-notice').textContent = text;
+    byId('together-notice').hidden = !text;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => {
+      byId('together-notice').textContent = '';
+      byId('together-notice').hidden = true;
+    }, NOTICE_VISIBLE_MS);
+  }
+
+  function keepFocusOnAVisibleControl(inRoom) {
+    const focused = globalThis.document.activeElement;
+    if (inRoom && focused === byId('together')) return byId('together-leave');
+    if (!inRoom && focused === byId('together-leave')) return byId('together');
+    return null;
+  }
 
   function render() {
     const inRoom = role !== null;
+    const refocus = keepFocusOnAVisibleControl(inRoom);
     byId('together-bar').hidden = !inRoom;
     byId('together').hidden = inRoom;
     byId('together-chip').textContent = inRoom ? `Watching together, ${count} ${count === 1 ? 'person' : 'people'}` : '';
@@ -68,6 +88,7 @@ export function createTogether({ byId, hostState, followSettings, followPlaying,
     byId('together-link').value = sharing ? roomLinkFor(location, code) : '';
     byId('together-copy').hidden = !sharing;
     byId('together-join-row').hidden = inRoom;
+    refocus?.focus();
   }
 
   function clearHash() {
@@ -87,6 +108,8 @@ export function createTogether({ byId, hostState, followSettings, followPlaying,
 
   function finish(message) {
     const wasFollowing = role === 'follower';
+    const linkJoinFailed = joiningFromLink && role === null;
+    joiningFromLink = false;
     stopTimers();
     connection = null;
     wanted = null;
@@ -100,6 +123,7 @@ export function createTogether({ byId, hostState, followSettings, followPlaying,
     render();
     onRoleChange(null);
     report(wasFollowing ? `${message}${OWN_SETTINGS_BACK}` : message);
+    if (linkJoinFailed) onLinkJoinFailed(message);
   }
 
   function sendState() {
@@ -222,6 +246,7 @@ export function createTogether({ byId, hostState, followSettings, followPlaying,
     const linked = codeFromHash(location.hash);
     if (!linked || code === linked) return;
     if (connection) leave();
+    joiningFromLink = true;
     connect({ type: 'join', code: linked });
   }
 

@@ -21,6 +21,7 @@ const STRICT_MAX_FLASHES = 2;
 const LINEAR_LIGHT_EXPONENT = 2.2;
 const CAP_TOLERANCE = (1 + LIMITS.reactionBrightness.max) ** LINEAR_LIGHT_EXPONENT * (1 + LIMITS.reactionSpread.max);
 const CAP_PIXEL_TOLERANCE = 1.08;
+const RECORD_STYLE_SETTLE_MS = 600;
 const RECORD_MILLISECONDS = 3200;
 const SAMPLE_INTERVAL_MS = 33;
 const CHIME_WAIT_MS = 1500;
@@ -431,6 +432,83 @@ await check('clear controls: Ring bars with no sound show a hint that goes when 
   assert.notEqual(await hint(), null);
   await evaluate("document.querySelector('#styles [data-style=lasers]').click(); true");
   assert.equal(await hint(), null);
+});
+
+const tabAndRead = async () => {
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  return evaluate("document.activeElement.closest('#start') ? 'inside' : (document.activeElement.id || document.activeElement.tagName)");
+};
+const luminanceOf = ([red, green, blue]) => [red, green, blue].map((channel) => {
+  const unit = channel / 255;
+  return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+}).reduce((total, value, index) => total + value * [0.2126, 0.7152, 0.0722][index], 0);
+const contrastBetween = (first, second) => {
+  const [light, dark] = [luminanceOf(first), luminanceOf(second)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+};
+const channelsOf = (css) => css.match(/[\d.]+/g).slice(0, 3).map(Number);
+
+await check('clear controls: the start dialog is modal, keeps Tab inside and hides the page behind it from the keyboard', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP, '?test=1', { keepStartScreen: true });
+  assert.equal(await evaluate("document.getElementById('start').hidden"), false);
+  assert.equal(await evaluate("document.getElementById('start').getAttribute('aria-modal')"), 'true');
+  assert.equal(await evaluate("document.getElementById('controls').inert"), true, 'the controls stayed reachable behind the dialog');
+  const trail = [];
+  for (let index = 0; index < 14; index += 1) trail.push(await tabAndRead());
+  assert.ok(trail.every((place) => place === 'inside'), `Tab left the dialog: ${trail.join(' > ')}`);
+  await press('Escape', 'Escape', 27);
+  assert.equal(await evaluate("document.getElementById('start').hidden"), true);
+  assert.equal(await evaluate("document.getElementById('controls').inert"), false, 'the controls stayed inert after the dialog closed');
+});
+
+await check('clear controls: Escape closes the strobe warning, the page behind it is inert and focus goes back to the strobe slider', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  await evaluate("document.querySelector('#presets [data-preset=party]').click(); document.getElementById('adjust-toggle').click(); true");
+  await sleep(500);
+  const slideFocused = () => evaluate("(() => { const strobe = document.getElementById('strobe'); strobe.focus(); strobe.value = '0.5'; strobe.dispatchEvent(new Event('input')); return true; })()");
+  const focusId = () => evaluate("document.activeElement === document.body ? 'body' : document.activeElement.id");
+  await slideFocused();
+  assert.equal(await evaluate("document.getElementById('strobe-warning').hidden"), false);
+  assert.equal(await evaluate("document.getElementById('controls').inert"), true, 'the page behind the warning stayed active');
+  await press('Escape', 'Escape', 27);
+  assert.equal(await evaluate("document.getElementById('strobe-warning').hidden"), true, 'Escape did not close the warning');
+  assert.equal(await evaluate("Number(document.getElementById('strobe').value)"), 0);
+  assert.equal(await evaluate("document.getElementById('controls').inert"), false);
+  assert.equal(await focusId(), 'strobe', 'focus was lost after Escape');
+  await slideFocused();
+  await evaluate("document.getElementById('strobe-cancel').click(); true");
+  assert.equal(await focusId(), 'strobe', 'focus was lost after Cancel');
+});
+
+await check('clear controls: H stops the strobe from a dropdown but still types in a text box', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  await evaluate("document.querySelector('#presets [data-preset=party]').click(); document.getElementById('adjust-toggle').click(); true");
+  await sleep(500);
+  await evaluate("(() => { const strobe = document.getElementById('strobe'); strobe.value = '1'; strobe.dispatchEvent(new Event('input')); document.getElementById('strobe-ok').click(); return true; })()");
+  const strobe = () => evaluate("Number(document.getElementById('strobe').value)");
+  const pressH = (id) => evaluate(`(() => { const target = document.getElementById('${id}'); target.focus(); target.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true })); return true; })()`);
+  assert.equal(await strobe(), 1);
+  await pressH('custom-name');
+  assert.equal(await strobe(), 1, 'H in a text box changed the strobe');
+  await pressH('palette');
+  assert.equal(await strobe(), 0, 'H in a dropdown did not stop the strobe');
+  assert.match(await evaluate("document.querySelector('.keys').textContent"), /H hide controls and stop the strobe, except while typing in a box/);
+});
+
+await check('clear controls: the Record button keeps 4.5 to 1 contrast while recording', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  await evaluate("document.getElementById('record').setAttribute('aria-pressed', 'true'); true");
+  await sleep(RECORD_STYLE_SETTLE_MS);
+  const { text, fill } = await evaluate("({ text: getComputedStyle(document.getElementById('record')).color, fill: getComputedStyle(document.getElementById('record'), '::before').backgroundColor })");
+  const contrast = contrastBetween(channelsOf(text), channelsOf(fill));
+  await evaluate("document.getElementById('record').setAttribute('aria-pressed', 'false'); true");
+  assert.ok(contrast >= 4.5, `Record text ${text} on ${fill} is ${contrast.toFixed(2)} to 1`);
+  return `${contrast.toFixed(2)} to 1`;
 });
 
 await check('strobe: off by default, warns before the first use, only in Party and Seeking, and Calm down or H turns it off', async () => {

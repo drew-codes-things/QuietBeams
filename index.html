@@ -38,6 +38,7 @@
       <p id="together-time-note" class="note" hidden>This device can't keep exact time, so it is following the look only.</p>
       <p id="together-follow-note" class="note" hidden>You are following someone else's show, so your own look settings are paused until you stop following. Your own flash limits, reduced motion setting and sound stay on this device.</p>
     </div>
+    <p id="together-notice" class="note" role="status" aria-live="polite" hidden></p>
     <p id="preset-summary" class="summary" aria-live="polite"></p>
     <div id="presets" class="presets" role="group" aria-label="Presets"></div>
     <div id="styles" class="presets styles" role="group" aria-label="Picture style"></div>
@@ -149,7 +150,7 @@
           <p class="note">Recording happens in this page and the clip stays on your device. Nothing is uploaded. The controls are never in the clip.</p>
         </div>
       </details>
-      <p class="keys">Keys: Space pause, F fullscreen, 1 to 7 presets, arrows speed and brightness, M sound, H hide controls and stop the strobe.</p>
+      <p class="keys">Keys: Space pause, F fullscreen, 1 to 7 presets, arrows speed and brightness, M sound, H hide controls and stop the strobe, except while typing in a box.</p>
     </section>
   </div>
   <button type="button" id="show-controls" class="show-controls" aria-label="Show controls" hidden>Controls</button>
@@ -160,7 +161,7 @@
       <button type="button" id="strobe-cancel">Cancel</button>
     </div>
   </div>
-  <section id="start" class="start" role="dialog" aria-labelledby="start-title" hidden>
+  <section id="start" class="start" role="dialog" aria-modal="true" aria-labelledby="start-title" hidden>
     <div class="start-box">
       <h2 id="start-title">What should the light follow?</h2>
       <p class="note">Pick one to begin. You can change it any time with the Music button.</p>

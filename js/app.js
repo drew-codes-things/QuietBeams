@@ -79,6 +79,9 @@ const FOLLOWED_CONTROLS = '#presets button, #styles button, #palette, #motion, #
 const FOLLOWED_CHECKBOXES = Object.entries(CHECKBOXES).filter(([key]) => SYNCED_FIELDS.includes(key)).map(([, id]) => id);
 
 const byId = (id) => document.getElementById(id);
+const MODAL_IDS = Object.freeze(['start', 'strobe-warning']);
+const BEHIND_MODAL_IDS = Object.freeze(['controls', 'show-controls']);
+const FOCUSABLE_IN_MODAL = 'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const stage = byId('stage');
 const appRoot = byId('app');
 const audio = createAudio();
@@ -119,6 +122,7 @@ let pendingStrobe = 0;
 let ownSettings = null;
 let strobeHeldOff = false;
 let pausedByUser = false;
+let strobeOpener = null;
 const mayChangePanel = createRateLimiter(PANEL_CHANGE_GAP_MS);
 const mayChangePause = createRateLimiter(PAUSE_CHANGE_GAP_MS);
 const mayChangeFullscreen = createRateLimiter(FULLSCREEN_CHANGE_GAP_MS);
@@ -143,7 +147,7 @@ let scene = createScene(PALETTES, currentLook());
 const renderer = createRenderer(stage, () => media);
 const recording = createRecordingUi({ byId, stage, getMedia: () => media, repaint: () => recording.paint(scene, 1) });
 const together = createTogether({
-  byId, hostState, followSettings, followPlaying, startFollowing, stopFollowing, onRoleChange: syncControls,
+  byId, hostState, followSettings, followPlaying, startFollowing, stopFollowing, onRoleChange: syncControls, onLinkJoinFailed: showStartScreenWith,
 });
 const isFollowing = () => together.isFollowing();
 
@@ -520,20 +524,44 @@ function askBeforeStrobe(value) {
   byId('strobe').value = settings.strobe;
   const warning = byId('strobe-warning');
   if (!warning.hidden) return;
+  strobeOpener = document.activeElement;
   warning.hidden = false;
+  syncModalBackground();
   byId('strobe-cancel').focus();
+}
+
+function closeStrobeWarning() {
+  byId('strobe-warning').hidden = true;
+  syncModalBackground();
+  syncControls();
+  const back = [strobeOpener, byId('together-leave')].find((element) => element && element.getClientRects().length > 0);
+  strobeOpener = null;
+  back?.focus();
 }
 
 function acceptStrobe() {
   strobeAccepted = true;
-  byId('strobe-warning').hidden = true;
-  if (isFollowing()) syncControls();
-  else changeSetting('strobe', pendingStrobe);
+  closeStrobeWarning();
+  if (!isFollowing()) changeSetting('strobe', pendingStrobe);
 }
 
-function cancelStrobe() {
-  byId('strobe-warning').hidden = true;
-  syncControls();
+const openModal = () => MODAL_IDS.map(byId).find((modal) => !modal.hidden) || null;
+
+function syncModalBackground() {
+  const behind = openModal() !== null;
+  BEHIND_MODAL_IDS.forEach((id) => { byId(id).inert = behind; });
+}
+
+function keepTabInside(event, modal) {
+  const items = [...modal.querySelectorAll(FOCUSABLE_IN_MODAL)].filter((item) => item.getClientRects().length > 0);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const leaving = event.shiftKey ? document.activeElement === first : document.activeElement === last;
+  const outside = !modal.contains(document.activeElement);
+  if (!leaving && !outside) return;
+  event.preventDefault();
+  (event.shiftKey && !outside ? last : first).focus();
 }
 
 function stopStrobe() {
@@ -723,14 +751,21 @@ function soundChoiceCards() {
 
 function showStartScreen() {
   byId('start').hidden = false;
+  syncModalBackground();
   byId('start-status').textContent = '';
   const remembered = rememberedSoundChoice();
   const cards = soundChoiceCards();
   (cards.find((card) => card.dataset.soundChoice === remembered) || cards[0]).focus();
 }
 
+function showStartScreenWith(message) {
+  showStartScreen();
+  byId('start-status').textContent = message;
+}
+
 function closeStartScreen() {
   byId('start').hidden = true;
+  syncModalBackground();
 }
 
 async function pickSoundChoice(choice) {
@@ -931,7 +966,21 @@ function handleKey(event) {
     closeStartScreen();
     return;
   }
+  if (event.key === 'Escape' && !byId('strobe-warning').hidden) {
+    closeStrobeWarning();
+    return;
+  }
+  const modal = openModal();
+  if (event.key === 'Tab' && modal) {
+    keepTabInside(event, modal);
+    return;
+  }
   const target = event.target;
+  const unmodified = !event.ctrlKey && !event.metaKey && !event.altKey;
+  if (event.key.toLowerCase() === 'h' && unmodified && target instanceof HTMLSelectElement) {
+    stopStrobe();
+    return;
+  }
   const typing = target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox');
   const onButton = target instanceof HTMLButtonElement;
   const keepsNativeSpace = event.key === ' ' && !onButton && target instanceof Element && target.closest(NATIVE_SPACE_SELECTOR) !== null;
@@ -978,7 +1027,7 @@ function wireControls() {
   stage.addEventListener('click', showExitControl);
   byId('calm-down').addEventListener('click', calmDown);
   byId('strobe-ok').addEventListener('click', acceptStrobe);
-  byId('strobe-cancel').addEventListener('click', cancelStrobe);
+  byId('strobe-cancel').addEventListener('click', closeStrobeWarning);
   byId('together-strobe-allow').addEventListener('click', () => askBeforeStrobe(settings.strobe));
   byId('record').addEventListener('click', recording.toggle);
   byId('source-start').addEventListener('click', chooseSource);
@@ -1010,6 +1059,9 @@ function start() {
   together.wire(openTogetherPanel);
   if (!rememberedSoundChoice() && !globalThis.location.hash) showStartScreen();
   document.addEventListener('keydown', handleKey);
+  const modalWatcher = new MutationObserver(syncModalBackground);
+  MODAL_IDS.forEach((id) => modalWatcher.observe(byId(id), { attributes: true, attributeFilter: ['hidden'] }));
+  syncModalBackground();
   document.addEventListener('fullscreenchange', syncFullscreenLabel);
   document.addEventListener('webkitfullscreenchange', syncFullscreenLabel);
   document.addEventListener('visibilitychange', () => {

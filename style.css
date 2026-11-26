@@ -223,7 +223,7 @@ button:active:not(:disabled)::before, a.button:active::before { box-shadow: none
 
 button:disabled { opacity: .45; cursor: not-allowed; }
 
-#record[aria-pressed="true"] { color: var(--paper); }
+#record[aria-pressed="true"] { color: var(--ink); }
 
 #record[aria-pressed="true"]::before { border-color: var(--pink); background: var(--pink); box-shadow: var(--press) var(--press) 0 var(--volt); }
 

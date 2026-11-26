@@ -387,8 +387,33 @@ await check('when the host leaves the follower is told and gets its own settings
   await host("document.getElementById('together-leave').click(); true");
   await waitUntil(follower, "document.getElementById('together-status').textContent.startsWith('The host stopped sharing')", 'the end message');
   assert.equal(await follower("document.getElementById('together-bar').hidden"), true);
+  assert.ok(await follower("document.getElementById('together-notice').getClientRects().length") > 0, 'the end message is not visible on the page');
   assert.equal(await follower('location.hash'), '');
   await waitUntil(follower, "document.querySelector('#presets [aria-pressed=\"true\"]')?.dataset.preset === 'focus'", 'own settings back');
+});
+
+await check('a link to a room that ended says so on the page and opens the start screen', async () => {
+  await followerBrowser.send('Page.navigate', { url: 'about:blank' });
+  await sleep(150);
+  await followerBrowser.open(DESKTOP, '?test=1#sync=ABCDEFGHJK', { keepStartScreen: true });
+  await waitUntil(follower, "document.getElementById('together-status').textContent.startsWith('That room')", 'the no-room message');
+  const report = await follower(`({ noticeBoxes: document.getElementById('together-notice').getClientRects().length, notice: document.getElementById('together-notice').textContent, startHidden: document.getElementById('start').hidden, startStatus: document.getElementById('start-status').textContent })`);
+  assert.ok(report.noticeBoxes > 0, 'the message is not on the page');
+  assert.match(report.notice, /That room was not found/);
+  assert.equal(report.startHidden, false, 'the start screen did not open');
+  assert.match(report.startStatus, /That room was not found/);
+});
+
+await check('focus lands on Leave after Watch together and on Watch together after Leave', async () => {
+  await openPage(hostBrowser, { storedSettings: settingsFromPreset('calm') });
+  const focusId = () => host("document.activeElement === document.body ? 'body' : document.activeElement.id");
+  await host("document.getElementById('together').focus(); document.getElementById('together').click(); true");
+  await waitUntil(host, "document.getElementById('together-chip').textContent === 'Watching together, 1 person'", 'hosting');
+  await sleep(300);
+  assert.equal(await focusId(), 'together-leave');
+  await host("document.getElementById('together-leave').click(); true");
+  await sleep(300);
+  assert.equal(await focusId(), 'together');
 });
 
 await check('a ninth person is told the room is full', async () => {
