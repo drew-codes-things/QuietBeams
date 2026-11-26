@@ -17,7 +17,7 @@ const NARROWER = { ...DESKTOP, width: 1272 };
 const FRAME_RATES = [30, 60, 144, 240];
 const BRIGHTNESS_TOLERANCE = 0.05;
 const CAP_TOLERANCE = 1.1;
-const CAP_NOISE_FLOOR = 0.005;
+const CAP_NOISE_FLOOR = 0.003;
 const meanLuminanceCap = (baseline) => Math.max(baseline * CAP_TOLERANCE, baseline + CAP_NOISE_FLOOR);
 const SETTLE_MS = 2500;
 const LEAD_IN_MS = 500;
