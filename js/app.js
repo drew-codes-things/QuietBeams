@@ -63,6 +63,9 @@ const SESSION_DARK_FADE = 0.002;
 const REPEATABLE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const CALM_DOWN_DIMNESS = 0.2;
 const CUE_VISIBLE_MS = 8000;
+const SOUND_CHOICE_KEY = 'quiet-beams.sound-choice.v1';
+const SOUND_CHOICES = Object.freeze(['display', 'mic', 'builtin']);
+const ACTIVITY_EVENTS = Object.freeze(['pointermove', 'pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll']);
 
 const byId = (id) => document.getElementById(id);
 const stage = byId('stage');
@@ -96,6 +99,7 @@ let focusStartedAt = null;
 let lastFocusPhase = null;
 let featureReader = null;
 let featureReaderHub = null;
+let autoHideExplained = false;
 const mayChangePanel = createRateLimiter(PANEL_CHANGE_GAP_MS);
 const mayChangePause = createRateLimiter(PAUSE_CHANGE_GAP_MS);
 const mayChangeFullscreen = createRateLimiter(FULLSCREEN_CHANGE_GAP_MS);
@@ -277,6 +281,8 @@ function syncControls() {
   document.querySelectorAll('#custom-presets [data-custom]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.custom === activeCustomId));
   });
+  if (!settings.autoHide || settings.style !== 'ambient') byId('autohide-note').hidden = true;
+  syncRingHint();
   byId('preset-summary').textContent = findPreset(settings.preset).summary;
   const playButton = byId('play-pause');
   playButton.textContent = paused ? 'Play' : 'Pause';
@@ -343,10 +349,22 @@ function changeSetting(key, value) {
 
 function changeStyle(style) {
   activeCustomId = null;
+  const turnsOnAutoHide = style === 'ambient' && !settings.autoHide;
   settings = sanitizeSettings({ ...settings, style, autoHide: style === 'ambient' });
   persist();
   syncControls();
+  if (turnsOnAutoHide) explainAutoHideOnce();
   showControlsBriefly();
+}
+
+function explainAutoHideOnce() {
+  if (autoHideExplained) return;
+  autoHideExplained = true;
+  byId('autohide-note').hidden = false;
+}
+
+function syncRingHint() {
+  byId('ring-hint').hidden = settings.style !== 'rings' || settings.sound || audioInput.activeKind() !== 'builtin';
 }
 
 function calmDown() {
@@ -452,19 +470,96 @@ function hideEverything() {
   setControlsHidden(true);
 }
 
-function toggleAdjust() {
-  if (!mayChangePanel()) return;
+function setAdjustOpen(open) {
   const panel = byId('adjust');
-  const open = panel.hidden;
+  if (panel.hidden !== open) return true;
+  if (!mayChangePanel()) return false;
   panel.hidden = !open;
   byId('adjust-toggle').setAttribute('aria-expanded', String(open));
+  if (open && audioInput.activeKind() === 'builtin') byId('music-group').open = true;
+  showControlsBriefly();
+  return true;
+}
+
+function toggleAdjust() {
+  setAdjustOpen(byId('adjust').hidden);
+}
+
+function openMusicGroup() {
+  if (!setAdjustOpen(true)) return;
+  const group = byId('music-group');
+  group.open = true;
+  group.scrollIntoView({ block: 'start' });
+  byId('source').focus({ preventScroll: true });
+}
+
+function controlsInUse() {
+  const controls = byId('controls');
+  return !byId('adjust').hidden || !byId('start').hidden || controls.matches(':hover') || controls.querySelector(':focus-visible') !== null;
+}
+
+function hideControlsWhenStill() {
+  if (controlsInUse()) showControlsBriefly();
+  else appRoot.classList.add('idle');
 }
 
 function showControlsBriefly() {
   appRoot.classList.remove('idle');
   globalThis.clearTimeout(idleTimer);
   if (!settings.autoHide && !fullscreenElement()) return;
-  idleTimer = globalThis.setTimeout(() => appRoot.classList.add('idle'), fullscreenElement() ? FULLSCREEN_IDLE_MS : IDLE_HIDE_MS);
+  idleTimer = globalThis.setTimeout(hideControlsWhenStill, fullscreenElement() ? FULLSCREEN_IDLE_MS : IDLE_HIDE_MS);
+}
+
+function rememberedSoundChoice() {
+  try {
+    const choice = globalThis.localStorage.getItem(SOUND_CHOICE_KEY);
+    return SOUND_CHOICES.includes(choice) ? choice : null;
+  } catch (error) {
+    console.warn('Could not read the remembered sound choice', error);
+    return null;
+  }
+}
+
+function rememberSoundChoice(choice) {
+  try {
+    globalThis.localStorage.setItem(SOUND_CHOICE_KEY, choice);
+  } catch (error) {
+    console.warn('Could not remember the sound choice', error);
+  }
+}
+
+function soundChoiceCards() {
+  return [...byId('start').querySelectorAll('[data-sound-choice]')].filter((card) => !card.hidden);
+}
+
+function showStartScreen() {
+  byId('start').hidden = false;
+  byId('start-status').textContent = '';
+  const remembered = rememberedSoundChoice();
+  const cards = soundChoiceCards();
+  (cards.find((card) => card.dataset.soundChoice === remembered) || cards[0]).focus();
+}
+
+function closeStartScreen() {
+  byId('start').hidden = true;
+}
+
+async function pickSoundChoice(choice) {
+  byId('start-status').textContent = '';
+  byId('source').value = choice;
+  describeSource();
+  await chooseSource();
+  if (audioInput.activeKind() !== choice) {
+    byId('start-status').textContent = byId('source-status').textContent;
+    return;
+  }
+  rememberSoundChoice(choice);
+  closeStartScreen();
+}
+
+function openMoreSoundChoices() {
+  closeStartScreen();
+  openMusicGroup();
 }
 
 function nudge(key, direction, step) {
@@ -490,6 +585,7 @@ function describeSource() {
   byId('file-player').hidden = kind !== 'file' || audioInput.activeKind() !== 'file';
   byId('source-start').hidden = kind === 'builtin' || kind === 'file';
   byId('source-start').textContent = kind === 'mic' ? 'Start the microphone' : 'Choose a tab, window or screen to listen to';
+  syncRingHint();
 }
 
 function reportSource(message) {
@@ -620,6 +716,10 @@ const KEY_ACTIONS = {
 const NATIVE_SPACE_SELECTOR = 'a[href], input, select, textarea, summary, audio, video, [role="button"], [contenteditable]';
 
 function handleKey(event) {
+  if (event.key === 'Escape' && !byId('start').hidden) {
+    closeStartScreen();
+    return;
+  }
   const target = event.target;
   const typing = target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox');
   const onButton = target instanceof HTMLButtonElement;
@@ -652,6 +752,9 @@ function wireControls() {
   byId('play-pause').addEventListener('click', togglePause);
   byId('adjust-toggle').addEventListener('click', toggleAdjust);
   byId('adjust-close').addEventListener('click', toggleAdjust);
+  byId('music-open').addEventListener('click', showStartScreen);
+  byId('start-more').addEventListener('click', openMoreSoundChoices);
+  soundChoiceCards().forEach((card) => card.addEventListener('click', () => pickSoundChoice(card.dataset.soundChoice)));
   ['pointerdown', 'touchend', 'click', 'keydown'].forEach((name) => document.addEventListener(name, unlockAudioOnFirstTap, { capture: true, passive: true }));
   byId('fullscreen').addEventListener('click', toggleFullscreen);
   byId('hide-controls').addEventListener('click', () => setControlsHidden(true));
@@ -676,17 +779,19 @@ function wireControls() {
     byId('source').value = 'builtin';
     describeSource();
   });
-  ['pointermove', 'pointerdown', 'keydown', 'touchstart'].forEach((name) => document.addEventListener(name, showControlsBriefly, { passive: true }));
+  ACTIVITY_EVENTS.forEach((name) => document.addEventListener(name, showControlsBriefly, { capture: true, passive: true }));
 }
 
 function start() {
   renderPresetButtons();
   configureFields();
   renderCustomPresets();
+  byId('start').querySelector('[data-sound-choice=display]').hidden = !displayAudioOffered();
   describeSource();
   syncControls();
   resizeStage();
   wireControls();
+  if (!rememberedSoundChoice()) showStartScreen();
   document.addEventListener('keydown', handleKey);
   document.addEventListener('fullscreenchange', syncFullscreenLabel);
   document.addEventListener('webkitfullscreenchange', syncFullscreenLabel);

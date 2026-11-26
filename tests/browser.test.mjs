@@ -8,7 +8,7 @@ import { LIMITS } from '../js/engine.js';
 import { PRESETS } from '../js/presets.js';
 import { settingsFromPreset } from '../js/settings.js';
 import { WCAG_LUMINANCE_STEP, MAX_FLASHES_PER_SECOND, worstFlashesPerSecond, largestStep } from './flashcounter.mjs';
-import { withTimeout, CHECK_TIMEOUT_MS, makeScratchDirectory, killProcessGroup } from './chrome.mjs';
+import { withTimeout, CHECK_TIMEOUT_MS, makeScratchDirectory, killProcessGroup, HIDE_START_SCREEN } from './chrome.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const shotsDirectory = join(root, 'shots');
@@ -116,7 +116,9 @@ async function main() {
     await send('Page.navigate', { url: `http://127.0.0.1:${WEB_PORT}/index.html${query}` });
     for (let attempt = 0; attempt < 100; attempt += 1) {
       await sleep(100);
-      if (await evaluate('Boolean(globalThis.quietBeamsTest)').catch(() => false)) return;
+      if (!(await evaluate('Boolean(globalThis.quietBeamsTest)').catch(() => false))) continue;
+      await evaluate(HIDE_START_SCREEN);
+      return;
     }
     throw new Error('test hook never appeared');
   };

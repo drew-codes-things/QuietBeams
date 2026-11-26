@@ -25,6 +25,7 @@ const SAMPLE_INTERVAL_MS = 33;
 const CHIME_WAIT_MS = 1500;
 const CHIME_FREQUENCIES = [523.25, 659.25];
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
+const IPHONE_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1';
 
 const results = [];
 let failures = 0;
@@ -298,6 +299,137 @@ await check('phone layout has no horizontal scroll with the adjust panel open', 
   assert.equal(await evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0);
   await sleep(500);
   await shoot('phone-adjust.png');
+});
+
+const isIdle = () => evaluate("document.getElementById('app').classList.contains('idle')");
+const centreOf = (selector) => evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.scrollIntoView({ block: 'center' }); const rect = node.getBoundingClientRect(); return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }; })()`);
+const FAKE_MICROPHONE = "navigator.mediaDevices.getUserMedia = async () => { const context = new AudioContext(); const tone = context.createOscillator(); const out = context.createMediaStreamDestination(); tone.connect(out); tone.start(); return out.stream; }; true";
+
+await check('clear controls: the main bar buttons say what they do and how to bring things back', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  const bar = await evaluate("[...document.querySelectorAll('.actions button')].filter((button) => button.closest('#controls')).map((button) => button.textContent)");
+  assert.deepEqual(bar, ['Pause', 'Adjust', 'Music', 'Calm down', 'Record', 'Full screen', 'Hide everything', 'Hide controls']);
+  assert.match(await evaluate("document.getElementById('hide-everything').title"), /H\b.*Controls button/);
+  assert.match(await evaluate("document.getElementById('hide-controls').title"), /H\b.*Controls button/);
+  assert.match(await evaluate("document.getElementById('calm-down').title"), /Calm preset.*music/);
+});
+
+await check('clear controls: every Adjust heading shows an arrow that turns, a pointer and a hover change', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  await evaluate("document.getElementById('adjust-toggle').click(); true");
+  const arrowTurns = "[...document.querySelectorAll('.group summary')].map((summary) => getComputedStyle(summary, '::before').transform)";
+  const before = await evaluate(arrowTurns);
+  await evaluate("document.querySelectorAll('.group').forEach((group) => { group.open = !group.open; }); true");
+  await sleep(400);
+  const after = await evaluate(arrowTurns);
+  await evaluate("document.querySelectorAll('.group').forEach((group) => { group.open = !group.open; }); true");
+  const looks = (await evaluate(`[...document.querySelectorAll('.group summary')].map((summary) => {
+    const arrow = getComputedStyle(summary, '::before');
+    return { name: summary.textContent, arrow: arrow.content !== 'none' && arrow.width !== 'auto', cursor: getComputedStyle(summary).cursor };
+  })`)).map((look, index) => ({ ...look, turns: before[index] !== after[index] }));
+  for (const look of looks) {
+    assert.ok(look.arrow, `${look.name} has no arrow`);
+    assert.ok(look.turns, `${look.name} arrow does not turn when opened`);
+    assert.equal(look.cursor, 'pointer', `${look.name} cursor`);
+  }
+  const plain = await evaluate("getComputedStyle(document.querySelector('.group:nth-of-type(3) summary')).backgroundColor");
+  const point = await centreOf('.group:nth-of-type(3) summary');
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+  await sleep(300);
+  assert.notEqual(await evaluate("getComputedStyle(document.querySelector('.group:nth-of-type(3) summary')).backgroundColor"), plain, 'no hover change');
+});
+
+await check('clear controls: opening Adjust with no source running opens Music and sound', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  await evaluate("document.getElementById('adjust-toggle').click(); true");
+  assert.equal(await evaluate("document.getElementById('music-group').open"), true);
+});
+
+await check('clear controls: the start screen shows on a first visit, one click starts the microphone, and Music brings it back', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP, '?test=1', { keepStartScreen: true });
+  assert.equal(await evaluate("document.getElementById('start').hidden"), false, 'no start screen on a first visit');
+  assert.equal(await evaluate("document.querySelector('[data-sound-choice=display]').hidden"), false, 'computer sound card hidden on desktop');
+  await evaluate(FAKE_MICROPHONE);
+  await evaluate("document.querySelector('[data-sound-choice=mic]').click(); true");
+  for (let attempt = 0; attempt < 30 && !(await evaluate("document.getElementById('start').hidden")); attempt += 1) await sleep(100);
+  assert.equal(await evaluate("document.getElementById('start').hidden"), true, 'start screen stayed open');
+  assert.equal(await evaluate("document.getElementById('source').value"), 'mic');
+  assert.match(await evaluate("document.getElementById('source-status').textContent"), /microphone/);
+  await open(DESKTOP, '?test=1', { keepStartScreen: true });
+  assert.equal(await evaluate("document.getElementById('start').hidden"), true, 'the remembered choice did not skip the start screen');
+  await evaluate("document.getElementById('music-open').click(); true");
+  assert.equal(await evaluate("document.getElementById('start').hidden"), false, 'Music did not bring the start screen back');
+  await evaluate("document.querySelector('[data-sound-choice=builtin]').click(); true");
+  assert.equal(await evaluate("document.getElementById('start').hidden"), true);
+});
+
+await check('clear controls: More sound choices opens Adjust with Music and sound in view and the source picker focused', async () => {
+  await evaluate('localStorage.clear()');
+  await send('Emulation.setUserAgentOverride', { userAgent: IPHONE_AGENT });
+  await open(PHONE, '?test=1', { keepStartScreen: true });
+  await send('Emulation.setUserAgentOverride', { userAgent: '' });
+  assert.equal(await evaluate("document.querySelector('[data-sound-choice=display]').hidden"), true, 'computer sound card shown on a phone');
+  await evaluate("document.getElementById('start-more').click(); true");
+  const state = await evaluate(`(() => {
+    const group = document.getElementById('music-group');
+    const rect = group.querySelector('summary').getBoundingClientRect();
+    return { start: document.getElementById('start').hidden, adjust: document.getElementById('adjust').hidden, open: group.open, focus: document.activeElement.id, top: rect.top, bottom: rect.bottom, height: innerHeight };
+  })()`);
+  assert.equal(state.start, true);
+  assert.equal(state.adjust, false);
+  assert.equal(state.open, true);
+  assert.equal(state.focus, 'source');
+  assert.ok(state.top >= 0 && state.bottom <= state.height, `Music and sound heading out of view (${state.top} to ${state.bottom})`);
+});
+
+await check('clear controls: auto hide waits while Adjust is open or the pointer is on the controls, wheel and scroll count, and Ambient explains it once', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  await evaluate("document.querySelector('#styles [data-style=ambient]').click(); true");
+  await evaluate("document.activeElement.blur(); document.getElementById('adjust-toggle').click(); true");
+  await sleep(4400);
+  assert.equal(await isIdle(), false, 'hid while Adjust was open');
+  await evaluate("document.getElementById('adjust-toggle').click(); document.activeElement.blur(); true");
+  const bar = await centreOf('#preset-summary');
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bar.x, y: bar.y });
+  await sleep(4400);
+  assert.equal(await isIdle(), false, 'hid with the pointer on the controls');
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 60 });
+  for (let second = 0; second < 3; second += 1) {
+    await sleep(1500);
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 400, y: 60, deltaX: 0, deltaY: 40 });
+  }
+  for (let second = 0; second < 3; second += 1) {
+    await sleep(1500);
+    await evaluate("document.getElementById('controls').dispatchEvent(new Event('scroll')); true");
+  }
+  assert.equal(await isIdle(), false, 'hid while the wheel and scrolling were in use');
+  await sleep(4400);
+  assert.equal(await isIdle(), true, 'never hid once everything was still');
+  assert.match(await evaluate("document.getElementById('autohide-note').hidden ? '' : document.getElementById('autohide-note').textContent"), /Controls hide when the mouse is still\. Move the mouse or press H/);
+  await evaluate("document.querySelector('#styles [data-style=lasers]').click(); true");
+  assert.equal(await evaluate("document.getElementById('autohide-note').hidden"), true);
+  await evaluate("document.querySelector('#styles [data-style=ambient]').click(); true");
+  assert.equal(await evaluate("document.getElementById('autohide-note').hidden"), true, 'the note came back a second time');
+});
+
+await check('clear controls: Ring bars with no sound show a hint that goes when sound starts or the style changes', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  const hint = () => evaluate("document.getElementById('ring-hint').hidden ? null : document.getElementById('ring-hint').textContent");
+  assert.equal(await hint(), null);
+  await evaluate("document.querySelector('#styles [data-style=rings]').click(); true");
+  assert.equal(await hint(), 'Ring bars move with sound. Press Music to choose what to listen to.');
+  await evaluate("document.getElementById('sound').click(); true");
+  assert.equal(await hint(), null, 'hint stayed with the built-in sound on');
+  await evaluate("document.getElementById('sound').click(); true");
+  assert.notEqual(await hint(), null);
+  await evaluate("document.querySelector('#styles [data-style=lasers]').click(); true");
+  assert.equal(await hint(), null);
 });
 
 browser.close();

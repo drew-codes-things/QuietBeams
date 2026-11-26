@@ -36,19 +36,22 @@
     <div class="actions">
       <button type="button" id="play-pause" aria-label="Pause">Pause</button>
       <button type="button" id="adjust-toggle" aria-expanded="false" aria-controls="adjust">Adjust</button>
-      <button type="button" id="calm-down" aria-label="Calm down now">Calm down</button>
+      <button type="button" id="music-open" aria-haspopup="dialog" aria-controls="start">Music</button>
+      <button type="button" id="calm-down" aria-label="Calm down now" title="Switches to the Calm preset: slow, dim and steady light that stops following the music. Your picture style stays.">Calm down</button>
       <button type="button" id="record" aria-label="Record a clip">Record</button>
       <button type="button" id="fullscreen" aria-label="Enter full screen">Full screen</button>
-      <button type="button" id="hide-everything" aria-label="Hide everything">Hide all</button>
-      <button type="button" id="hide-controls" aria-label="Hide controls">Hide</button>
+      <button type="button" id="hide-everything" aria-label="Hide everything" title="Hides the controls and the title. Press H or the faint Controls button in the corner to bring them back.">Hide everything</button>
+      <button type="button" id="hide-controls" aria-label="Hide controls" title="Hides the controls. Press H or the Controls button in the corner to bring them back.">Hide controls</button>
     </div>
+    <p id="autohide-note" class="note" role="status" hidden>Controls hide when the mouse is still. Move the mouse or press H to bring them back.</p>
+    <p id="ring-hint" class="note" hidden>Ring bars move with sound. Press Music to choose what to listen to.</p>
     <section id="adjust" class="adjust" aria-label="Adjust" hidden>
       <button type="button" id="adjust-close" class="sheet-close">Close</button>
       <details class="group" open>
         <summary>Look</summary>
         <div id="group-look" class="fields"></div>
       </details>
-      <details class="group">
+      <details class="group" id="music-group">
         <summary>Music and sound</summary>
         <div class="fields">
           <label for="source">Sound source</label>
@@ -124,6 +127,23 @@
     </section>
   </div>
   <button type="button" id="show-controls" class="show-controls" aria-label="Show controls" hidden>Controls</button>
+  <section id="start" class="start" role="dialog" aria-labelledby="start-title" hidden>
+    <div class="start-box">
+      <h2 id="start-title">What should the light follow?</h2>
+      <p class="note">Pick one to begin. You can change it any time with the Music button.</p>
+      <div class="start-choices">
+        <button type="button" class="choice" data-sound-choice="display"><span class="choice-title">Sound playing on this computer</span><span class="choice-text">A tab, a window or the whole screen. Your browser asks which one to share.</span></button>
+        <button type="button" class="choice" data-sound-choice="mic"><span class="choice-title">Music in the room</span><span class="choice-text">Listens through the microphone. Your browser asks first, and nothing is recorded.</span></button>
+      </div>
+      <div class="start-row">
+        <button type="button" data-sound-choice="builtin">Just the light, no sound needed</button>
+        <button type="button" id="start-more">More sound choices, like a music file</button>
+      </div>
+      <p id="start-status" class="note" role="status"></p>
+      <p class="note">Keys: F full screen, H hide controls.</p>
+      <p class="note">Comfort tool, not a treatment. Nothing here flashes more than 3 times a second. Stop if you feel unwell.</p>
+    </div>
+  </section>
   <div id="preview" class="preview" role="dialog" aria-label="Your clip" hidden>
     <video id="preview-video" controls playsinline></video>
     <p id="preview-note" class="note"></p>

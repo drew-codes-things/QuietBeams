@@ -40,6 +40,8 @@ export function withTimeout(promise, milliseconds, label) {
   return Promise.race([promise, expiry]).finally(() => clearTimeout(timer));
 }
 
+export const HIDE_START_SCREEN = "(() => { const start = document.getElementById('start'); if (start) start.hidden = true; return true; })()";
+
 export const DESKTOP = { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false };
 
 export async function launchChrome(root, webPort, debugPort) {
@@ -104,12 +106,14 @@ export async function launchChrome(root, webPort, debugPort) {
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
     return result.value;
   };
-  const open = async (viewport, query = '?test=1') => {
+  const open = async (viewport, query = '?test=1', { keepStartScreen = false } = {}) => {
     await send('Emulation.setDeviceMetricsOverride', viewport);
     await send('Page.navigate', { url: `http://127.0.0.1:${webPort}/index.html${query}` });
     for (let attempt = 0; attempt < 100; attempt += 1) {
       await sleep(100);
-      if (await evaluate('Boolean(globalThis.quietBeamsTest)').catch(() => false)) return;
+      if (!(await evaluate('Boolean(globalThis.quietBeamsTest)').catch(() => false))) continue;
+      if (!keepStartScreen) await evaluate(HIDE_START_SCREEN);
+      return;
     }
     throw new Error('test hook never appeared');
   };
