@@ -1,6 +1,6 @@
 import { STYLES, buildFrame } from './engine.js';
 import { drawFrame, openOpaqueContext, resizeKeepingPicture } from './render.js';
-import { drawAmbient, drawRings } from './styles.js';
+import { drawAmbient, drawRings, drawShow } from './styles.js';
 
 const MIN_STYLE_WEIGHT = 0.001;
 
@@ -16,6 +16,7 @@ export function createRenderer(canvas, getMedia) {
   function drawStyle(id, context, width, height, scene, fade) {
     if (id === 'lasers') drawFrame(context, width, height, buildFrame(scene), fade);
     else if (id === 'ambient') drawAmbient(context, width, height, scene, getMedia());
+    else if (id === 'show') drawShow(context, width, height, scene);
     else drawRings(context, width, height, scene, getMedia());
   }
 

@@ -8,11 +8,12 @@ import { createFeatureReader, describeDisplayAudioSupport } from './analysis.js'
 import { SOURCE_IDS, SOURCE_LABELS, SourceError, SourceSupersededError, createAudioInput } from './audioinput.js';
 import { ImageError, decodeImageFile, prepareImage } from './media.js';
 import { createRateLimiter } from './ratelimit.js';
+import { createPhraseWatcher, nextInCycle, phraseChanged } from './automode.js';
 import { createRecordingUi } from './recordui.js';
 import { FOCUS_BREAK_MINUTES, FOCUS_WORK_MINUTES, SESSION_CHOICES, focusPhase, formatClock, sessionFade } from './timers.js';
 import { addSelect, addSlider, formatValue } from './fields.js';
 import {
-  KEPT_ACROSS_PRESETS, REDUCED_MOTION_REACTION_CAP, addCustomPreset, findPreset, loadCustomPresets, loadSettings, resolveLook, saveCustomPresets, saveSettings, sanitizeSettings, settingsFromPreset,
+  KEPT_ACROSS_PRESETS, REDUCED_MOTION_REACTION_CAP, addCustomPreset, styleAfterPreset, findPreset, loadCustomPresets, loadSettings, resolveLook, saveCustomPresets, saveSettings, sanitizeSettings, settingsFromPreset,
 } from './settings.js';
 
 const MAX_PIXEL_RATIO = 2;
@@ -45,7 +46,9 @@ const SLIDER_GROUPS = Object.freeze({
   ],
 });
 const SLIDER_KEYS = Object.values(SLIDER_GROUPS).flat().map((entry) => entry.key);
-const CHECKBOXES = Object.freeze({ predictable: 'predictable', freezeColours: 'freeze-colours', particles: 'particles', autoHide: 'auto-hide' });
+const CHECKBOXES = Object.freeze({ predictable: 'predictable', freezeColours: 'freeze-colours', particles: 'particles', autoHide: 'auto-hide', followMusic: 'follow-music' });
+const AUTO_LEVEL_SOURCES = Object.freeze(['mic', 'display']);
+const AUTO_PALETTES = Object.freeze(Object.keys(PALETTES));
 const PANEL_CHANGE_GAP_MS = 400;
 const PAUSE_CHANGE_GAP_MS = 400;
 const FULLSCREEN_CHANGE_GAP_MS = 400;
@@ -99,6 +102,8 @@ let focusStartedAt = null;
 let lastFocusPhase = null;
 let featureReader = null;
 let featureReaderHub = null;
+let featureReaderLifts = false;
+const phraseWatcher = createPhraseWatcher();
 let autoHideExplained = false;
 const mayChangePanel = createRateLimiter(PANEL_CHANGE_GAP_MS);
 const mayChangePause = createRateLimiter(PAUSE_CHANGE_GAP_MS);
@@ -137,9 +142,11 @@ function scheduleResize() {
 function readFeatures(step) {
   const hub = existingAudioHub();
   if (!hub) return {};
-  if (featureReaderHub !== hub) {
-    featureReader = createFeatureReader(hub.analyser, hub.context.sampleRate);
+  const autoLevel = AUTO_LEVEL_SOURCES.includes(audioInput.activeKind());
+  if (featureReaderHub !== hub || featureReaderLifts !== autoLevel) {
+    featureReader = createFeatureReader(hub.analyser, hub.context.sampleRate, undefined, { autoLevel });
     featureReaderHub = hub;
+    featureReaderLifts = autoLevel;
   }
   return featureReader(step);
 }
@@ -188,9 +195,19 @@ function tick(timestamp) {
   watchFrameTime(elapsed);
   try {
     advance(elapsed);
+    followTheMusic(elapsed);
   } catch (error) {
     reportFrameFailure(error);
   }
+}
+
+function followTheMusic(elapsedSeconds) {
+  if (!settings.followMusic || settings.predictable) return;
+  if (!phraseChanged(phraseWatcher, scene.reaction.level, elapsedSeconds)) return;
+  settings = sanitizeSettings({ ...settings, motion: nextInCycle(MOTIONS, settings.motion), palette: nextInCycle(AUTO_PALETTES, settings.palette) });
+  activeCustomId = null;
+  persist();
+  syncControls();
 }
 
 function renderPresetButtons() {
@@ -306,7 +323,7 @@ function syncSound() {
 function choosePreset(id) {
   const kept = Object.fromEntries(KEPT_ACROSS_PRESETS.map((key) => [key, settings[key]]));
   activeCustomId = null;
-  settings = { ...settingsFromPreset(id, settings.sound), ...kept };
+  settings = { ...settingsFromPreset(id, settings.sound), ...kept, style: styleAfterPreset(settings.style, id) };
   persist();
   syncControls();
   syncSound();
@@ -372,7 +389,7 @@ function calmDown() {
   const gentle = settingsFromPreset('calm', settings.sound);
   const kept = Object.fromEntries(KEPT_ACROSS_PRESETS.map((key) => [key, settings[key]]));
   activeCustomId = null;
-  settings = sanitizeSettings({ ...gentle, ...kept, reaction: 0, dimness: CALM_DOWN_DIMNESS, predictable: true, particles: false });
+  settings = sanitizeSettings({ ...gentle, ...kept, style: styleAfterPreset(settings.style, 'calm'), reaction: 0, dimness: CALM_DOWN_DIMNESS, predictable: true, particles: false });
   persist();
   syncControls();
   syncSound();

@@ -43,6 +43,14 @@ for (const motion of MOTIONS) add(`${motion} at party maximums`, { ...partyMaxim
 for (const preset of PRESETS) add(`${preset.id} preset with wave at maximum speed`, { ...settingsFromPreset(preset.id), motion: 'wave', speed: LIMITS.speed.max });
 for (const fps of [10, 240]) add(`wave at party maximums, ${fps} fps`, { ...partyMaximum, motion: 'wave' }, { fps });
 for (const preset of PRESETS) for (const style of STYLES) add(`${preset.id} preset, ${style}, kicks and noise`, { ...settingsFromPreset(preset.id), style }, { features: KICKS_AND_NOISE });
+add('show at party maximums, reaction 1, kicks and noise', { ...partyMaximum, style: 'show', reaction: LIMITS.reaction.max }, { features: KICKS_AND_NOISE });
+const followedMusic = { ...partyMaximum, style: 'lasers', reaction: LIMITS.reaction.max };
+const followedChanges = [{ ...followedMusic, motion: 'orbit', palette: 'aurora' }, { ...followedMusic, motion: 'drift', palette: 'warm' }];
+add('follow the music at party maximums, a new motion and palette every 20 s, kicks and noise', followedMusic, {
+  features: KICKS_AND_NOISE,
+  seconds: 45,
+  changes: `(t) => (Math.abs(t - 10) < 1e-6 ? ${JSON.stringify(followedChanges[0])} : Math.abs(t - 30) < 1e-6 ? ${JSON.stringify(followedChanges[1])} : null)`,
+});
 add('ring bars mirrored, 16 bars, smoothing 0', { ...partyMaximum, style: 'rings', ringShape: 'wide', ringBars: 16, ringSmoothing: 0 }, { features: KICKS_AND_NOISE });
 add('ring bars mirrored, 16 bars, smoothing 0, 2560x1440', { ...partyMaximum, style: 'rings', ringShape: 'wide', ringBars: 16, ringSmoothing: 0 }, { features: KICKS_AND_NOISE, viewport: WIDE, seconds: 8 });
 add('beams slider 12 to 3 once', { ...settingsFromPreset('party'), beams: 12, motion: 'fan' }, { changes: `(t) => (Math.abs(t - 5) < 1e-6 ? ${JSON.stringify({ ...settingsFromPreset('party'), beams: 3, motion: 'fan' })} : null)` });

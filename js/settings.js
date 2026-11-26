@@ -7,7 +7,7 @@ export const MAX_CUSTOM_PRESETS = 12;
 export const MAX_CUSTOM_NAME_LENGTH = 24;
 
 const NUMBER_FIELDS = Object.freeze(['speed', 'brightness', 'beams', 'reaction', 'warmth', 'motionAmount', 'thickness', 'dimness', 'volume', 'ringBars', 'ringSmoothing', 'ringGlow', 'bgBlur', 'bgDim']);
-const BOOLEAN_FIELDS = Object.freeze(['predictable', 'freezeColours', 'particles', 'autoHide']);
+const BOOLEAN_FIELDS = Object.freeze(['predictable', 'freezeColours', 'particles', 'autoHide', 'followMusic']);
 const STYLE_DEFAULTS = Object.freeze({
   style: 'lasers', ringShape: 'circle', ringBars: 64, ringSmoothing: 0.6, ringGlow: 0.5, bgBlur: 8, bgDim: 0.5, autoHide: false,
 });
@@ -38,9 +38,16 @@ export function settingsFromPreset(id, sound = false) {
     warmth: preset.warmth,
     particles: preset.particles,
     predictable: preset.predictable,
+    followMusic: preset.followMusic === true,
     ...NEUTRAL_DEFAULTS,
     ...STYLE_DEFAULTS,
   };
+}
+
+const PRESET_LED_STYLES = Object.freeze(['lasers', 'show']);
+
+export function styleAfterPreset(currentStyle, presetId) {
+  return PRESET_LED_STYLES.includes(currentStyle) ? findPreset(presetId).style || STYLE_DEFAULTS.style : currentStyle;
 }
 
 export function sanitizeSettings(raw) {

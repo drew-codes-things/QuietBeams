@@ -2,6 +2,7 @@ const BASS_RANGE_HZ = Object.freeze([20, 150]);
 const TREBLE_RANGE_HZ = Object.freeze([4000, 12000]);
 const LEVEL_RANGE_HZ = Object.freeze([20, 12000]);
 const PEAK_FLOOR = 0.15;
+const AUTO_LEVEL_PEAK_FLOOR = 0.02;
 const PEAK_DECAY_SECONDS = 8;
 const SPECTRUM_RANGE_HZ = Object.freeze([40, 9000]);
 const BYTE_MAX = 255;
@@ -35,9 +36,15 @@ export function resampleSpectrum(bins, sampleRate, fftSize, count) {
   return output;
 }
 
-export function createFeatureReader(analyser, sampleRate, spectrumSize = 128) {
+function liftSpectrum(spectrum, gain) {
+  const lift = Math.max(1, gain);
+  for (let index = 0; index < spectrum.length; index += 1) spectrum[index] = Math.min(1, spectrum[index] * lift);
+}
+
+export function createFeatureReader(analyser, sampleRate, spectrumSize = 128, { autoLevel = false } = {}) {
   const bins = new Uint8Array(analyser.frequencyBinCount);
-  const peaks = { bass: PEAK_FLOOR, level: PEAK_FLOOR, treble: PEAK_FLOOR };
+  const floor = autoLevel ? AUTO_LEVEL_PEAK_FLOOR : PEAK_FLOOR;
+  const peaks = { bass: floor, level: floor, treble: floor };
   return function readFeatures(elapsedSeconds) {
     analyser.getByteFrequencyData(bins);
     const raw = {
@@ -48,9 +55,10 @@ export function createFeatureReader(analyser, sampleRate, spectrumSize = 128) {
     const decay = Math.exp(-Math.max(0, elapsedSeconds) / PEAK_DECAY_SECONDS);
     const result = { spectrum: resampleSpectrum(bins, sampleRate, analyser.fftSize, spectrumSize) };
     for (const band of Object.keys(raw)) {
-      peaks[band] = Math.max(PEAK_FLOOR, raw[band], peaks[band] * decay);
+      peaks[band] = Math.max(floor, raw[band], peaks[band] * decay);
       result[band] = Math.min(1, raw[band] / peaks[band]);
     }
+    if (autoLevel) liftSpectrum(result.spectrum, PEAK_FLOOR / peaks.level);
     return result;
   };
 }

@@ -1,6 +1,6 @@
-import { backgroundColor, effectiveBrightness, paletteColor, reactionBoosts } from './engine.js';
+import { backgroundColor, buildShowFrame, effectiveBrightness, paletteColor, reactionBoosts } from './engine.js';
 import { drawCover, imageAlpha } from './media.js';
-import { capLight } from './render.js';
+import { capLight, drawFrame } from './render.js';
 
 const GOLDEN_FRACTION = 0.381966;
 const BLOB_COUNT = 5;
@@ -29,6 +29,14 @@ const CENTRE_IMAGE_PULSE = 0.03;
 const BACKGROUND_ZOOM = 0.02;
 const FULL_TURN = Math.PI * 2;
 const MAX_SMOOTHING_PASSES = 4;
+const NO_TRAIL = 1;
+const HAZE_ALPHA = 0.1;
+const HAZE_DEPTH = 0.6;
+const EMITTER_ALPHA = 0.6;
+const FLOOR_TOP = 0.68;
+const FLOOR_ALPHA = 0.1;
+const FLOOR_COLUMNS = 14;
+const FLOOR_ROWS = 7;
 
 const wrap = (value) => value - Math.floor(value);
 const hash = (index, salt) => wrap(Math.sin(index * 127.1 + salt * 311.7) * 43758.5453);
@@ -249,4 +257,51 @@ export function drawRings(context, width, height, scene, media) {
   context.globalCompositeOperation = 'source-over';
   drawCentreImage(context, scene, geometry, media, brightness);
   capLight(context, width, height, brightness);
+}
+
+function drawHaze(context, width, height, scene, brightness, beams) {
+  const haze = context.createLinearGradient(0, 0, 0, height * HAZE_DEPTH);
+  haze.addColorStop(0, rgba(paletteColor(scene, scene.hue), brightness * HAZE_ALPHA));
+  haze.addColorStop(1, rgba(paletteColor(scene, scene.hue), 0));
+  context.fillStyle = haze;
+  context.fillRect(0, 0, width, height * HAZE_DEPTH);
+  const radius = Math.min(width, height) * 0.006;
+  for (const beam of beams) {
+    context.globalAlpha = Math.min(1, brightness * EMITTER_ALPHA);
+    context.fillStyle = rgba(beam.color, 1);
+    context.beginPath();
+    context.arc(beam.x * width, Math.max(0, beam.y) * height, radius, 0, FULL_TURN);
+    context.fill();
+  }
+  context.globalAlpha = 1;
+}
+
+function drawFloorGrid(context, width, height, scene, brightness) {
+  const horizon = height * FLOOR_TOP;
+  const centre = width / 2;
+  context.strokeStyle = rgba(paletteColor(scene, scene.hue + 0.5), Math.min(1, brightness * FLOOR_ALPHA));
+  context.lineWidth = 1;
+  context.beginPath();
+  for (let column = 0; column <= FLOOR_COLUMNS; column += 1) {
+    const spread = (column / FLOOR_COLUMNS - 0.5) * 2;
+    context.moveTo(centre + spread * width * 0.15, horizon);
+    context.lineTo(centre + spread * width * 1.2, height);
+  }
+  for (let row = 1; row <= FLOOR_ROWS; row += 1) {
+    const y = horizon + (height - horizon) * (row / FLOOR_ROWS) ** 2;
+    context.moveTo(0, y);
+    context.lineTo(width, y);
+  }
+  context.stroke();
+}
+
+export function drawShow(context, width, height, scene) {
+  const frame = buildShowFrame(scene);
+  drawFrame(context, width, height, frame, NO_TRAIL);
+  const brightness = effectiveBrightness(scene);
+  context.globalCompositeOperation = 'lighter';
+  drawHaze(context, width, height, scene, brightness, frame.beams);
+  drawFloorGrid(context, width, height, scene, brightness);
+  context.globalCompositeOperation = 'source-over';
+  capLight(context, width, height, frame.lightCap);
 }

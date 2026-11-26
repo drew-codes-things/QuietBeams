@@ -23,11 +23,12 @@ export const LIMITS = Object.freeze({
   reactionSpread: Object.freeze({ max: 0.4 }),
 });
 
-export const STYLES = Object.freeze(['lasers', 'ambient', 'rings']);
+export const STYLES = Object.freeze(['lasers', 'ambient', 'rings', 'show']);
 export const SPECTRUM_POINTS = 128;
 
 export const MOTIONS = Object.freeze(['sweep', 'fan', 'orbit', 'drift', 'wave']);
-const LIMITER_KEYS = MOTIONS.length * LIMITS.beams.max;
+const SHOW_KEY_OFFSET = MOTIONS.length * LIMITS.beams.max;
+const LIMITER_KEYS = SHOW_KEY_OFFSET + LIMITS.beams.max;
 
 const SMOOTHING_SECONDS = 1.2;
 const MAX_STEP_SECONDS = 0.1;
@@ -49,6 +50,11 @@ const LEVEL_SHARE = 0.08;
 const MAX_RED_SHARE = 0.7;
 const WARM_GREEN_CUT = 0.1;
 const WARM_BLUE_CUT = 0.3;
+const SHOW_EMITTERS = 5;
+const SHOW_EMITTER_Y = -0.02;
+const SHOW_EDGE_MARGIN = 0.1;
+const SHOW_BEAM_WIDTH = 0.004;
+const SHOW_INTENSITY = 1.5;
 const EXTRA_LOOK = Object.freeze({
   reaction: 0, warmth: 0, motionAmount: 1, thickness: 1, dimness: 0, style: 'lasers', fade: 1,
   ringGlow: 0.5, ringSmoothing: 0.6, bgDim: 0.5, particles: false,
@@ -107,6 +113,16 @@ const GEOMETRY = {
     return { x: -0.05, y: 0.08 + 0.84 * unit, angle: 0.5 * Math.sin(time * 0.4 + unit * 3) };
   },
 };
+
+function showGeometry(index, time) {
+  const emitter = index % SHOW_EMITTERS;
+  const row = Math.floor(index / SHOW_EMITTERS);
+  const rows = Math.ceil(LIMITS.beams.max / SHOW_EMITTERS);
+  const fan = 0.22 + 0.16 * Math.sin(time * 0.35);
+  const sweep = 0.45 * Math.sin(time * 0.3 + emitter * 1.1);
+  const x = SHOW_EDGE_MARGIN + (1 - 2 * SHOW_EDGE_MARGIN) * (emitter / (SHOW_EMITTERS - 1));
+  return { x, y: SHOW_EMITTER_Y, angle: Math.PI / 2 + sweep + (row - (rows - 1) / 2) * fan };
+}
 
 export function createScene(palettes, look) {
   const motionWeights = Object.fromEntries(MOTIONS.map((id) => [id, id === look.motion ? 1 : 0]));
@@ -351,8 +367,33 @@ function beamLines(scene) {
       const shape = GEOMETRY[id](beamUnit(index), scene.time, index);
       lines.push({ key: motionIndex * LIMITS.beams.max + index, x: shape.x, y: shape.y, dx: Math.cos(shape.angle), dy: Math.sin(shape.angle), weight: level * motionWeight * scene.styleWeights.lasers });
     });
+    const show = showGeometry(index, scene.time);
+    lines.push({ key: SHOW_KEY_OFFSET + index, x: show.x, y: show.y, dx: Math.cos(show.angle), dy: Math.sin(show.angle), weight: level * scene.styleWeights.show });
   }
   return lines;
+}
+
+export function buildShowFrame(scene) {
+  const beams = [];
+  const intensity = effectiveBrightness(scene) * pulseFactor(scene) * SHOW_INTENSITY;
+  const width = SHOW_BEAM_WIDTH * scene.thickness * reactionBoosts(scene).spread;
+  for (let index = 0; index < LIMITS.beams.max; index += 1) {
+    const level = clamp(scene.countFloat - index, 0, 1);
+    if (level < 0.001) break;
+    const shape = showGeometry(index, scene.time);
+    beams.push({
+      slot: index,
+      motion: 'show',
+      x: shape.x,
+      y: shape.y,
+      dx: Math.cos(shape.angle),
+      dy: Math.sin(shape.angle),
+      color: blendedColor(scene, wrap(index * GOLDEN_FRACTION + scene.hue)),
+      intensity: level * intensity,
+      width,
+    });
+  }
+  return { beams, background: backgroundColor(scene), lightCap: effectiveBrightness(scene) };
 }
 
 export function buildFrame(scene) {

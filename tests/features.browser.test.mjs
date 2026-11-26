@@ -95,7 +95,7 @@ await check('the style picker switches style, crossfades and takes screenshots o
   await evaluate('localStorage.clear()');
   await open(DESKTOP);
   await evaluate(PAGE_SIGNALS);
-  assert.equal(await evaluate("document.querySelectorAll('#styles button').length"), 3);
+  assert.equal(await evaluate("document.querySelectorAll('#styles button').length"), STYLES.length);
   await setFiles('#background-file', pngPath);
   await setFiles('#centre-file', pngPath);
   await sleep(500);

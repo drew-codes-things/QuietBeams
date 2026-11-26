@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LIMITS, STYLES, srgbToLinear, createScene, stepScene, buildFrame, estimateLuminance, effectiveBrightness } from '../js/engine.js';
+import { LIMITS, STYLES, srgbToLinear, createScene, stepScene, buildFrame, buildShowFrame, estimateLuminance, effectiveBrightness } from '../js/engine.js';
 import { PALETTES, PRESETS, PRESET_BUTTON_ORDER } from '../js/presets.js';
-import { resolveLook, sanitizeSettings, settingsFromPreset, addCustomPreset, sanitizeCustomPresets, MAX_CUSTOM_PRESETS } from '../js/settings.js';
+import { resolveLook, sanitizeSettings, settingsFromPreset, styleAfterPreset, addCustomPreset, sanitizeCustomPresets, MAX_CUSTOM_PRESETS } from '../js/settings.js';
 import { createFeatureReader, describeDisplayAudioSupport, resampleSpectrum } from '../js/analysis.js';
 import { SourceError, SourceSupersededError, createAudioInput } from '../js/audioinput.js';
 import { ASPECTS, cleanWatermark, pickFormat, targetSize } from '../js/recorder.js';
 import { SESSION_FADE_SECONDS, focusPhase, formatClock, sessionFade } from '../js/timers.js';
 import { ringAmplitudes } from '../js/styles.js';
 import { imageAlpha } from '../js/media.js';
+import { AUTO_MIN_GAP_SECONDS, createPhraseWatcher, nextInCycle, phraseChanged } from '../js/automode.js';
 import { WCAG_LUMINANCE_STEP, MAX_FLASHES_PER_SECOND, worstFlashesPerSecond } from './flashcounter.mjs';
 import { burstFeatures, kickFeatures } from './signals.mjs';
 
@@ -104,6 +105,67 @@ await check('AuDHD sits between Autistic and ADHD, is key 7, follows ADHD on the
       assert.ok(highestBrightness <= LIMITS.brightness.max + 1e-9, `${name} brightness ${highestBrightness}`);
     }
   }
+});
+
+await check('Laser show: thin beams fan down from the top edge, the limiter slows them, and Party and Seeking start on it', () => {
+  assert.ok(STYLES.includes('show'));
+  const settings = { ...settingsFromPreset('party'), style: 'show', speed: LIMITS.speed.max, brightness: LIMITS.brightness.max, beams: LIMITS.beams.max, reaction: 1 };
+  const look = resolveLook(settings);
+  const scene = createScene(PALETTES, look);
+  let slowest = 1;
+  for (let index = 0; index < 20 * FRAMES_PER_SECOND; index += 1) {
+    stepScene(scene, look, 1 / FRAMES_PER_SECOND, kickFeatures(index / FRAMES_PER_SECOND));
+    slowest = Math.min(slowest, scene.limiter.timeScale);
+  }
+  const frame = buildShowFrame(scene);
+  assert.equal(frame.beams.length, LIMITS.beams.max);
+  for (const beam of frame.beams) {
+    assert.ok(beam.y <= 0, `beam starts at y ${beam.y}`);
+    assert.ok(beam.dy > 0, 'beam points up');
+    assert.ok(beam.width < buildFrame(scene).beams[0].width, 'show beams are not thinner than Lasers');
+  }
+  assert.ok(slowest < 1, 'the limiter never slowed the Laser show beams');
+  assert.equal(styleAfterPreset('lasers', 'party'), 'show');
+  assert.equal(styleAfterPreset('lasers', 'seeking'), 'show');
+  assert.equal(styleAfterPreset('ambient', 'party'), 'ambient');
+  for (const id of ['calm', 'autistic', 'adhd', 'audhd', 'focus']) assert.equal(styleAfterPreset('show', id), 'lasers', id);
+});
+
+await check('Follow the music changes look on phrase changes at most once every 20 seconds, never in silence, and only Party and Seeking turn it on', () => {
+  const watcher = createPhraseWatcher();
+  const changes = [];
+  const dt = 0.25;
+  for (let step = 0; step * dt < 120; step += 1) {
+    const seconds = step * dt;
+    const level = Math.floor(seconds / 3) % 2 ? 0.9 : 0.1;
+    if (phraseChanged(watcher, level, dt)) changes.push(seconds);
+  }
+  assert.ok(changes.length >= 3, `only ${changes.length} changes`);
+  for (let index = 1; index < changes.length; index += 1) assert.ok(changes[index] - changes[index - 1] >= AUTO_MIN_GAP_SECONDS - 1e-9);
+  const quiet = createPhraseWatcher();
+  for (let step = 0; step < 600; step += 1) assert.equal(phraseChanged(quiet, 0.01, dt), false);
+  assert.equal(nextInCycle(['a', 'b', 'c'], 'c'), 'a');
+  for (const id of ['party', 'seeking']) assert.equal(settingsFromPreset(id).followMusic, true, id);
+  for (const id of ['calm', 'autistic', 'adhd', 'audhd', 'focus']) assert.equal(settingsFromPreset(id).followMusic, false, id);
+  assert.equal(sanitizeSettings({ preset: 'calm', followMusic: true }).followMusic, true);
+});
+
+await check('Auto listening level lifts a quiet microphone but never goes past full scale', () => {
+  const quietAnalyser = { frequencyBinCount: 1024, fftSize: 2048, getByteFrequencyData: (bins) => bins.fill(8) };
+  const plain = createFeatureReader(quietAnalyser, 44100);
+  const lifted = createFeatureReader(quietAnalyser, 44100, 128, { autoLevel: true });
+  let plainFeatures = null;
+  let liftedFeatures = null;
+  for (let frame = 0; frame < 120; frame += 1) {
+    plainFeatures = plain(1 / 60);
+    liftedFeatures = lifted(1 / 60);
+  }
+  assert.ok(liftedFeatures.level > plainFeatures.level * 3, `lifted ${liftedFeatures.level} plain ${plainFeatures.level}`);
+  assert.ok(liftedFeatures.level >= 0.9);
+  const loudAnalyser = { frequencyBinCount: 1024, fftSize: 2048, getByteFrequencyData: (bins) => bins.fill(255) };
+  const loud = createFeatureReader(loudAnalyser, 44100, 128, { autoLevel: true })(1 / 60);
+  for (const value of [loud.bass, loud.level, loud.treble, ...loud.spectrum]) assert.ok(value >= 0 && value <= 1, `value ${value}`);
+  for (const value of [...liftedFeatures.spectrum]) assert.ok(value >= 0 && value <= 1, `spectrum ${value}`);
 });
 
 await check('the reaction at full strength raises brightness by at most 20 percent and speed by at most 30 percent', () => {

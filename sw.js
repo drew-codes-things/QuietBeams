@@ -22,6 +22,7 @@ const ASSETS = [
   './js/audiocontext.js',
   './js/audioinput.js',
   './js/analysis.js',
+  './js/automode.js',
   './js/media.js',
   './js/styles.js',
   './js/renderer.js',
