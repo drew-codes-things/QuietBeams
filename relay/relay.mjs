@@ -14,6 +14,7 @@ export const DEFAULT_LIMITS = Object.freeze({
   maxRoomSize: MAX_ROOM_SIZE,
   maxConnectionsPerIp: 16,
   maxMessageBytes: MAX_MESSAGE_BYTES,
+  maxBacklogBytes: 64 * 1024,
   messagesPerSecond: 10,
   messageBurst: 20,
   windowMs: MINUTE_MS,
@@ -188,6 +189,7 @@ export function createRelay({ origins, ipHeader = 'x-forwarded-for', limits: ove
     const mayReceive = createTokenBucket(limits.messagesPerSecond, limits.messageBurst, now);
     client.peer = createPeer(socket, {
       maxPayloadBytes: limits.maxMessageBytes,
+      maxBacklogBytes: limits.maxBacklogBytes,
       onFrame: () => {
         client.alive = true;
         if (mayReceive()) return true;

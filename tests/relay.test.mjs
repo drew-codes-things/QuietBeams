@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { connect as connectTcp } from 'node:net';
+import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createRelay, createRoomCode, DEFAULT_LIMITS } from '../relay/relay.mjs';
 import { LIMITS } from '../js/engine.js';
@@ -9,6 +11,7 @@ import { maskedFrame, openSocket } from './wsclient.mjs';
 const ORIGIN = 'http://allowed.test';
 const FIRST_PORT = 19310;
 const CODES_TO_DRAW = 2000;
+const BACKLOG_CEILING_BYTES = 64 * 1024;
 const results = [];
 let failures = 0;
 let nextPort = FIRST_PORT;
@@ -322,6 +325,31 @@ await check('only counts are logged, never codes, addresses or messages', () => 
     assert.ok(!line.includes(room.code));
     assert.ok(!line.includes('127.0.0.1'));
   }
+}));
+
+await check('a follower that stops reading is closed once its backlog passes the limit', () => withRelay({ messagesPerSecond: 100000, messageBurst: 100000 }, async ({ open, relay, port }) => {
+  const serverSockets = [];
+  relay.server.prependListener('upgrade', (request, socket) => serverSockets.push(socket));
+  const host = await open();
+  host.sendJson({ type: 'host' });
+  const { code } = await host.next();
+  const stalled = connectTcp(port, '127.0.0.1');
+  await new Promise((resolve) => stalled.once('connect', resolve));
+  stalled.write(`GET /sync HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${randomBytes(16).toString('base64')}\r\nSec-WebSocket-Version: 13\r\nOrigin: ${ORIGIN}\r\n\r\n`);
+  await sleep(100);
+  stalled.write(maskedFrame(0x1, JSON.stringify({ type: 'join', code })));
+  await sleep(100);
+  stalled.pause();
+  const followerSocket = serverSockets[1];
+  const state = JSON.stringify(validState());
+  for (let round = 0; round < 40 && !followerSocket.destroyed && followerSocket.writableLength < BACKLOG_CEILING_BYTES * 4; round += 1) {
+    for (let index = 0; index < 2000; index += 1) host.send(state);
+    await sleep(100);
+  }
+  await sleep(1500);
+  assert.ok(followerSocket.writableLength < BACKLOG_CEILING_BYTES * 2 || followerSocket.destroyed, `backlog ${followerSocket.writableLength} bytes`);
+  assert.equal(relay.stats().connections, 1, 'the stalled follower is still connected');
+  stalled.destroy();
 }));
 
 console.log(`\n${results.length - failures} passed, ${failures} failed`);

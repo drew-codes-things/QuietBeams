@@ -64,7 +64,7 @@ function unmask(buffer, start, length) {
   return payload;
 }
 
-export function createPeer(socket, { maxPayloadBytes, onText, onFrame, onClose }) {
+export function createPeer(socket, { maxPayloadBytes, maxBacklogBytes = Infinity, onText, onFrame, onClose }) {
   let buffered = Buffer.alloc(0);
   let closing = false;
   let closed = false;
@@ -87,13 +87,21 @@ export function createPeer(socket, { maxPayloadBytes, onText, onFrame, onClose }
     setTimeout(finish, CLOSE_GRACE_MS).unref();
   }
 
-  function sendText(text) {
+  function write(opcode, payload) {
     if (closing || closed) return;
-    socket.write(frame(OPCODES.text, Buffer.from(text)));
+    if (socket.writableLength > maxBacklogBytes) {
+      close(CLOSE_CODES.policy, 'too slow');
+      return;
+    }
+    socket.write(frame(opcode, payload));
+  }
+
+  function sendText(text) {
+    write(OPCODES.text, Buffer.from(text));
   }
 
   function ping() {
-    if (!closing && !closed) socket.write(frame(OPCODES.ping, Buffer.alloc(0)));
+    write(OPCODES.ping, Buffer.alloc(0));
   }
 
   function refusalFor(header) {
@@ -113,7 +121,7 @@ export function createPeer(socket, { maxPayloadBytes, onText, onFrame, onClose }
       return;
     }
     if (opcode === OPCODES.ping) {
-      socket.write(frame(OPCODES.pong, payload));
+      write(OPCODES.pong, payload);
       return;
     }
     if (opcode !== OPCODES.text) return;
