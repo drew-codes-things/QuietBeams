@@ -483,6 +483,23 @@ await check('clear controls: Escape closes the strobe warning, the page behind i
   assert.equal(await focusId(), 'strobe', 'focus was lost after Cancel');
 });
 
+await check('clear controls: digit keys and H do nothing to the page behind an open strobe warning', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  await evaluate("document.querySelector('#presets [data-preset=party]').click(); document.getElementById('adjust-toggle').click(); true");
+  await sleep(500);
+  await evaluate("(() => { const strobe = document.getElementById('strobe'); strobe.focus(); strobe.value = '0.5'; strobe.dispatchEvent(new Event('input')); return true; })()");
+  assert.equal(await evaluate("document.getElementById('strobe-warning').hidden"), false);
+  const pressOnDocument = (key) => evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true })); true`);
+  await pressOnDocument('3');
+  await sleep(300);
+  await pressOnDocument('h');
+  await sleep(300);
+  assert.equal(await evaluate("document.querySelector('#presets [aria-pressed=true]').dataset.preset"), 'party', 'a digit key changed the preset behind the warning');
+  assert.equal(await evaluate("document.getElementById('controls').hidden"), false, 'H hid the controls behind the warning');
+  assert.equal(await evaluate("document.getElementById('strobe-warning').hidden"), false);
+});
+
 await check('clear controls: H stops the strobe from a dropdown but still types in a text box', async () => {
   await evaluate('localStorage.clear()');
   await open(DESKTOP);

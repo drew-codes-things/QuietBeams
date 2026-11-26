@@ -123,6 +123,8 @@ let ownSettings = null;
 let strobeHeldOff = false;
 let pausedByUser = false;
 let strobeOpener = null;
+let strobeAsksConsentOnly = false;
+let consentBeforeFollowing = false;
 const mayChangePanel = createRateLimiter(PANEL_CHANGE_GAP_MS);
 const mayChangePause = createRateLimiter(PAUSE_CHANGE_GAP_MS);
 const mayChangeFullscreen = createRateLimiter(FULLSCREEN_CHANGE_GAP_MS);
@@ -138,7 +140,7 @@ const currentFade = () => sessionFade((performance.now() - sessionStartedAt) / 1
 const ownPresetBansStrobe = () => Boolean(ownSettings) && !findPreset(ownSettings.preset).strobeAllowed;
 const strobeAwaitsConsent = () => Boolean(ownSettings) && !strobeAccepted;
 const strobeBannedHere = () => strobeHeldOff || ownPresetBansStrobe() || strobeAwaitsConsent();
-const offersStrobeConsent = () => isFollowing() && settings.strobe > 0 && !strobeHeldOff && !ownPresetBansStrobe() && !strobeAccepted;
+const offersStrobeConsent = () => isFollowing() && !reducedMotionQuery.matches && settings.strobe > 0 && !strobeHeldOff && !ownPresetBansStrobe() && !strobeAccepted;
 const currentLook = () => {
   const look = resolveLook(settings, { reducedMotion: reducedMotionQuery.matches, fade: currentFade() });
   return { ...look, strobe: strobeBannedHere() ? 0 : look.strobe, lowPower };
@@ -155,7 +157,7 @@ function sessionMinutes() {
   return Number(byId('session-minutes').value) || 0;
 }
 
-const withOwnLocalFields = (own) => ({ ...settings, ...pickSyncedSettings(own) });
+const withOwnLocalFields = (own) => ({ ...settings, ...pickSyncedSettings(own), followMusic: own.followMusic });
 
 function persist() {
   saveSettings(ownSettings ? withOwnLocalFields(ownSettings) : settings);
@@ -266,6 +268,8 @@ function followPlaying(playing) {
 }
 
 function startFollowing() {
+  consentBeforeFollowing = strobeAccepted;
+  strobeAccepted = false;
   clockJumps.reset();
   lastClockJumpAt = -Infinity;
   ownSettings = settings;
@@ -275,6 +279,8 @@ function startFollowing() {
 
 function stopFollowing() {
   strobeHeldOff = false;
+  if (strobeAsksConsentOnly && !byId('strobe-warning').hidden) closeStrobeWarning();
+  strobeAccepted = consentBeforeFollowing;
   if (!ownSettings) return;
   settings = sanitizeSettings(withOwnLocalFields(ownSettings));
   ownSettings = null;
@@ -426,7 +432,7 @@ function syncControls() {
   audio.setVolume(settings.volume);
   lockFollowedControls();
   byId('strobe').disabled = isFollowing() || !findPreset(settings.preset).strobeAllowed;
-  byId('follow-music').disabled = !presetAllowsFollowMusic();
+  byId('follow-music').disabled = isFollowing() || !presetAllowsFollowMusic();
   byId('together-strobe-note').hidden = !offersStrobeConsent();
   byId('together-strobe-allow').hidden = !offersStrobeConsent();
   together.notifyChange();
@@ -519,8 +525,9 @@ function syncRingHint() {
   byId('ring-hint').hidden = settings.style !== 'rings' || settings.sound || audioInput.activeKind() !== 'builtin';
 }
 
-function askBeforeStrobe(value) {
+function askBeforeStrobe(value, { consentOnly = false } = {}) {
   pendingStrobe = value;
+  strobeAsksConsentOnly = consentOnly;
   byId('strobe').value = settings.strobe;
   const warning = byId('strobe-warning');
   if (!warning.hidden) return;
@@ -534,7 +541,7 @@ function closeStrobeWarning() {
   byId('strobe-warning').hidden = true;
   syncModalBackground();
   syncControls();
-  const back = [strobeOpener, byId('together-leave')].find((element) => element && element.getClientRects().length > 0);
+  const back = [strobeOpener, byId('together-leave'), byId('play-pause')].find((element) => element && element !== document.body && element.getClientRects().length > 0);
   strobeOpener = null;
   back?.focus();
 }
@@ -542,7 +549,7 @@ function closeStrobeWarning() {
 function acceptStrobe() {
   strobeAccepted = true;
   closeStrobeWarning();
-  if (!isFollowing()) changeSetting('strobe', pendingStrobe);
+  if (!strobeAsksConsentOnly) changeSetting('strobe', pendingStrobe);
 }
 
 const openModal = () => MODAL_IDS.map(byId).find((modal) => !modal.hidden) || null;
@@ -565,11 +572,13 @@ function keepTabInside(event, modal) {
 }
 
 function stopStrobe() {
+  strobeAccepted = false;
   if (!isFollowing()) {
     if (settings.strobe > 0) changeSetting('strobe', 0);
     return;
   }
   strobeHeldOff = true;
+  consentBeforeFollowing = false;
   ownSettings = { ...ownSettings, strobe: 0 };
   persist();
   syncControls();
@@ -577,6 +586,7 @@ function stopStrobe() {
 
 function calmDown() {
   if (isFollowing()) together.leave();
+  strobeAccepted = false;
   const gentle = settingsFromPreset('calm', settings.sound);
   const kept = Object.fromEntries(KEPT_ACROSS_PRESETS.map((key) => [key, settings[key]]));
   activeCustomId = null;
@@ -975,6 +985,7 @@ function handleKey(event) {
     keepTabInside(event, modal);
     return;
   }
+  if (modal) return;
   const target = event.target;
   const unmodified = !event.ctrlKey && !event.metaKey && !event.altKey;
   if (event.key.toLowerCase() === 'h' && unmodified && target instanceof HTMLSelectElement) {
@@ -1028,7 +1039,7 @@ function wireControls() {
   byId('calm-down').addEventListener('click', calmDown);
   byId('strobe-ok').addEventListener('click', acceptStrobe);
   byId('strobe-cancel').addEventListener('click', closeStrobeWarning);
-  byId('together-strobe-allow').addEventListener('click', () => askBeforeStrobe(settings.strobe));
+  byId('together-strobe-allow').addEventListener('click', () => askBeforeStrobe(settings.strobe, { consentOnly: true }));
   byId('record').addEventListener('click', recording.toggle);
   byId('source-start').addEventListener('click', chooseSource);
   byId('source').addEventListener('change', chooseSourceKind);
