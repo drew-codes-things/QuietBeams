@@ -2,6 +2,7 @@ export const LIMITER_COLUMNS = 64;
 export const LIMITER_ROWS = 36;
 const CELLS = LIMITER_COLUMNS * LIMITER_ROWS;
 const FULL_WIDTH_THICKNESS = 1.5;
+const THICK_WIDTH_FALLOFF = 6;
 const DEFAULT_ASPECT = 16 / 9;
 const BEAM_REACH = 2.1;
 const MAX_JUMP = 0.4;
@@ -52,7 +53,9 @@ function forgetBeam(state, key) {
   state.live[key] = 0;
 }
 
-export const lightWidthFor = (aspect, thickness = 1) => LIGHT_WIDTH * Math.min(1, aspect) * Math.min(1, thickness / FULL_WIDTH_THICKNESS);
+const thicknessWidthShare = (thickness) => (thickness <= FULL_WIDTH_THICKNESS ? thickness / FULL_WIDTH_THICKNESS : (FULL_WIDTH_THICKNESS / thickness) ** THICK_WIDTH_FALLOFF);
+
+export const lightWidthFor = (aspect, thickness = 1) => LIGHT_WIDTH * Math.min(1, aspect) * thicknessWidthShare(thickness);
 
 export function passLasts(perpendicularSpeed, lightWidth = LIGHT_WIDTH) {
   return Math.max(MERGE_SECONDS, lightWidth / Math.max(perpendicularSpeed, MIN_SPEED));

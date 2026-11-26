@@ -19,6 +19,7 @@ const THIN_WAVE_CELL_SIZES = [10, 8];
 const LATE_WAVE_SKIP_SECONDS = 20;
 const LATER_WAVE_SKIP_SECONDS = 60;
 const SLIDER_JUMP_SECONDS = 1.5;
+const FULL_HD = { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false };
 const LATE_WAVE_CELL_SIZES = [8];
 const PORTRAIT_VIEWPORTS = [[360, 740], [390, 844], [540, 960], [768, 1024], [1080, 1920]].map(([width, height]) => ({ width, height, deviceScaleFactor: 1, mobile: false }));
 
@@ -76,6 +77,21 @@ add('wave at thickness jumping between 1.2 and 1.3 every 1.5 s, recording 9:16 f
   seconds: THIN_WAVE_SECONDS,
   cellSizes: LATE_WAVE_CELL_SIZES,
   changes: `(t) => (Math.abs(t / ${SLIDER_JUMP_SECONDS} - Math.round(t / ${SLIDER_JUMP_SECONDS})) < 1e-3 ? ({ ...${JSON.stringify(jumpingThickness)}, thickness: Math.round(t / ${SLIDER_JUMP_SECONDS}) % 2 ? 1.3 : 1.2 }) : null)`,
+});
+
+for (const thickness of [1.6, 2]) {
+  for (const skipSeconds of [0, LATER_WAVE_SKIP_SECONDS]) {
+    add(`wave at thickness ${thickness} on a 1920x1080 stage, ${skipSeconds} to ${skipSeconds + THIN_WAVE_SECONDS} s`, { ...partyMaximum, motion: 'wave', thickness }, { viewport: FULL_HD, skipSeconds, seconds: THIN_WAVE_SECONDS, cellSizes: LATE_WAVE_CELL_SIZES });
+  }
+}
+
+const thinToThick = { ...partyMaximum, motion: 'wave', thickness: 1 };
+add('wave at thickness jumping between 1 and 2 every 1.5 s on a 1920x1080 stage, 60 to 80 s', thinToThick, {
+  viewport: FULL_HD,
+  skipSeconds: LATER_WAVE_SKIP_SECONDS,
+  seconds: THIN_WAVE_SECONDS,
+  cellSizes: LATE_WAVE_CELL_SIZES,
+  changes: `(t) => (Math.abs(t / ${SLIDER_JUMP_SECONDS} - Math.round(t / ${SLIDER_JUMP_SECONDS})) < 1e-3 ? ({ ...${JSON.stringify(thinToThick)}, thickness: Math.round(t / ${SLIDER_JUMP_SECONDS}) % 2 ? 2 : 1 }) : null)`,
 });
 
 const results = [];
