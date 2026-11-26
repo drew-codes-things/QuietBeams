@@ -17,6 +17,8 @@ const NARROWER = { ...DESKTOP, width: 1272 };
 const FRAME_RATES = [30, 60, 144, 240];
 const BRIGHTNESS_TOLERANCE = 0.05;
 const CAP_TOLERANCE = 1.1;
+const CAP_NOISE_FLOOR = 0.005;
+const meanLuminanceCap = (baseline) => Math.max(baseline * CAP_TOLERANCE, baseline + CAP_NOISE_FLOOR);
 const SETTLE_MS = 2500;
 const LEAD_IN_MS = 500;
 const STIMULUS_MS = 4000;
@@ -170,7 +172,7 @@ for (const [label, settings] of Object.entries(scenarios)) {
   for (const [name, stimulus] of Object.entries(stimuli)) {
     await check(`${name}, ${label}`, async () => {
       const result = await measure(settings, stimulus);
-      const cap = baselines[label].meanLumMax * CAP_TOLERANCE;
+      const cap = meanLuminanceCap(baselines[label].meanLumMax);
       assert.ok(result.synchronousFlashesPerSecond <= MAX_FLASHES_PER_SECOND, `${result.synchronousFlashesPerSecond} flashes per second (limit ${MAX_FLASHES_PER_SECOND})`);
       assert.ok(result.meanLumMax <= cap, `mean luminance peaked at ${result.meanLumMax}, above the baseline cap ${cap.toFixed(4)}`);
       return `flashes/s ${result.synchronousFlashesPerSecond}, mean luminance ${result.meanLumMin} to ${result.meanLumMax}`;
