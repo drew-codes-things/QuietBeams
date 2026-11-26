@@ -1,5 +1,5 @@
 import { LIMITS, STYLES, buildFrame, effectiveBrightness } from './engine.js';
-import { drawFrame, openOpaqueContext, resizeKeepingPicture } from './render.js';
+import { capLight, drawFrame, openOpaqueContext, resizeKeepingPicture } from './render.js';
 import { drawAmbient, drawRings, drawShow } from './styles.js';
 
 const MIN_STYLE_WEIGHT = 0.001;
@@ -13,6 +13,7 @@ function drawStrobe(target, width, height, scene) {
   target.fillStyle = 'rgb(255, 255, 255)';
   target.fillRect(0, 0, width, height);
   target.globalCompositeOperation = 'source-over';
+  capLight(target, width, height, effectiveBrightness(scene));
 }
 
 export function createRenderer(canvas, getMedia) {

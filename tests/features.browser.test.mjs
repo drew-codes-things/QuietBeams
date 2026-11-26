@@ -20,6 +20,7 @@ const STRICT_STEP = 0.005;
 const STRICT_MAX_FLASHES = 2;
 const LINEAR_LIGHT_EXPONENT = 2.2;
 const CAP_TOLERANCE = (1 + LIMITS.reactionBrightness.max) ** LINEAR_LIGHT_EXPONENT * (1 + LIMITS.reactionSpread.max);
+const CAP_PIXEL_TOLERANCE = 1.08;
 const RECORD_MILLISECONDS = 3200;
 const SAMPLE_INTERVAL_MS = 33;
 const CHIME_WAIT_MS = 1500;
@@ -460,6 +461,22 @@ await check('strobe: off by default, warns before the first use, only in Party a
   await sleep(450);
   await press('h', 'KeyH', 72);
   assert.equal(await strobe(), 0, 'H left the strobe on');
+});
+
+await check('strobe: the flash stays inside the brightness cap', async () => {
+  await evaluate('localStorage.clear()');
+  await open(DESKTOP);
+  await evaluate('quietBeamsTest.setLowPower(false)');
+  const cappedBrightness = 0.4;
+  const settings = { ...settingsFromPreset('party'), style: 'show', brightness: cappedBrightness, reaction: 0, strobe: 1 };
+  await evaluate(`quietBeamsTest.prepare(${JSON.stringify(settings)})`);
+  const flashesBefore = await evaluate('quietBeamsTest.strobeFlashes()');
+  const { peak } = await evaluate('quietBeamsTest.cellRun(10, 60, null, null, [0.1], false, [null])');
+  const flashes = (await evaluate('quietBeamsTest.strobeFlashes()')) - flashesBefore;
+  const capLuminance = cappedBrightness ** LINEAR_LIGHT_EXPONENT;
+  assert.ok(flashes >= 2, `only ${flashes} strobe flashes in 10 s`);
+  assert.ok(peak <= capLuminance * CAP_PIXEL_TOLERANCE, `peak ${peak.toFixed(4)} above the cap ${capLuminance.toFixed(4)}`);
+  return `${flashes} flashes, peak ${peak.toFixed(3)}, cap ${capLuminance.toFixed(3)}`;
 });
 
 browser.close();
