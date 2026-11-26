@@ -146,6 +146,24 @@ check('links carry the code in the hash and the relay is the sync path on the sa
   for (const hash of ['', '#', '#sync=', '#sync=nope', '#other=ABCDEFGHJK', '#sync=ABCDEFGHJK&x=1']) assert.equal(codeFromHash(hash), null, hash);
 });
 
+check('changing the ring bars during a clock jump hold does not end the dark hold early', () => {
+  const look = resolveLook({ ...settingsFromPreset('party'), style: 'rings', ringBars: 64 });
+  const scene = createScene(PALETTES, look);
+  for (let index = 0; index < 3 * FPS; index += 1) stepScene(scene, look, DT);
+  assert.ok(requestClockJump(scene, () => ({ time: 500, hue: 0.3, pulse: 0.2, scale: 1 })));
+  while (scene.pendingChange) stepScene(scene, look, DT);
+  for (let index = 0; index < FPS / 4; index += 1) stepScene(scene, look, DT);
+  const holdBefore = scene.dipHold;
+  assert.ok(holdBefore > 0.5, `the hold was ${holdBefore} s`);
+  const changed = { ...look, ringBars: 32 };
+  const framesAfterChange = Math.round(holdBefore * FPS * 0.9);
+  for (let index = 0; index < framesAfterChange; index += 1) {
+    stepScene(scene, changed, DT);
+    assert.ok(scene.dipHold > 0, `the dark hold ended ${(index * DT).toFixed(2)} s after the ring change, ${holdBefore.toFixed(2)} s were left`);
+  }
+  assert.equal(scene.ringLook.bars, 32);
+});
+
 check('a malformed percent escape in the link reads as no code instead of throwing', () => {
   for (const hash of ['#sync=%', '#sync=%E0%A4%A', '#sync=%ZZ', '#sync=ABCDE%']) assert.equal(codeFromHash(hash), null, hash);
 });

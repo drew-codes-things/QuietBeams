@@ -249,7 +249,7 @@ function driveDip(scene, look, dt) {
   if (scene.pendingChange && scene.dip < DIP_SWITCH_LEVEL) {
     scene.pendingChange();
     scene.pendingChange = null;
-    scene.dipHold = scene.pendingHold;
+    scene.dipHold = Math.max(scene.dipHold, scene.pendingHold);
     scene.pendingHold = 0;
   } else if (scene.dipHold > 0) {
     scene.dipHold -= dt;
