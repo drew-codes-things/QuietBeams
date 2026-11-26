@@ -49,6 +49,7 @@ const SLIDER_GROUPS = Object.freeze({
 const SLIDER_KEYS = Object.values(SLIDER_GROUPS).flat().map((entry) => entry.key);
 const CHECKBOXES = Object.freeze({ predictable: 'predictable', freezeColours: 'freeze-colours', particles: 'particles', autoHide: 'auto-hide', followMusic: 'follow-music' });
 const AUTO_LEVEL_SOURCES = Object.freeze(['mic', 'display']);
+const SOURCE_CHIPS = Object.freeze({ builtin: 'Built-in', mic: 'Live: mic', display: 'Live: computer sound', file: 'Live: music file' });
 const AUTO_PALETTES = Object.freeze(Object.keys(PALETTES));
 const PANEL_CHANGE_GAP_MS = 400;
 const PAUSE_CHANGE_GAP_MS = 400;
@@ -636,6 +637,14 @@ function describeSource() {
   byId('source-start').hidden = kind === 'builtin' || kind === 'file';
   byId('source-start').textContent = kind === 'mic' ? 'Start the microphone' : 'Choose a tab, window or screen to listen to';
   syncRingHint();
+  showSourceChip();
+}
+
+function showSourceChip() {
+  const kind = audioInput.activeKind();
+  const chip = byId('source-chip');
+  chip.textContent = SOURCE_CHIPS[kind] || SOURCE_CHIPS.builtin;
+  chip.dataset.live = String(kind !== 'builtin');
 }
 
 function reportSource(message) {

@@ -129,7 +129,7 @@ Any static host works. Copy the files listed in [deploy/files.txt](deploy/files.
 - **Research** behind the presets, the flash limits and the extra controls: see [RESEARCH.md](RESEARCH.md), with thanks to the Epilepsy Society, the Epilepsy Foundation review by Fisher et al., MDN, Tomchek and Dunn, Nair et al., and the other authors it cites.
 - **Ring bars** is inspired by the Web Audio analyser bars of [Laserline](https://github.com/waffles-888/Laserline) (MIT) and by Avee Player style rings. No code or assets were copied; this version is written from scratch.
 - **Ambient wallpaper** is inspired by audio reactive wallpapers such as those on Lively Wallpaper.
-- **Fonts** are IBM Plex Sans and IBM Plex Mono (SIL Open Font License, see [fonts/OFL.txt](fonts/OFL.txt)), and the look follows the other Drew sites.
+- **Fonts** are Anton, Archivo and Space Mono, served from this site (SIL Open Font License, see [fonts/LICENSE-anton.txt](fonts/LICENSE-anton.txt), [fonts/LICENSE-archivo.txt](fonts/LICENSE-archivo.txt) and [fonts/LICENSE-space-mono.txt](fonts/LICENSE-space-mono.txt)).
 
 ## License
 

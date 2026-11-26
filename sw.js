@@ -30,11 +30,10 @@ const ASSETS = [
   './js/timers.js',
   './js/recorder.js',
   './js/recordui.js',
-  './fonts/ibm-plex-sans-latin-400-normal.woff2',
-  './fonts/ibm-plex-sans-latin-500-normal.woff2',
-  './fonts/ibm-plex-sans-latin-600-normal.woff2',
-  './fonts/ibm-plex-mono-latin-400-normal.woff2',
-  './fonts/ibm-plex-mono-latin-500-normal.woff2',
+  './fonts/anton-latin-400-normal.woff2',
+  './fonts/archivo-latin-400-normal.woff2',
+  './fonts/archivo-latin-600-normal.woff2',
+  './fonts/space-mono-latin-400-normal.woff2',
 ];
 
 const cacheKeyFor = (request) => {
