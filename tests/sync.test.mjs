@@ -12,6 +12,7 @@ import {
 import {
   MAX_MESSAGE_BYTES, MAX_ROOM_SIZE, SYNCED_FIELDS, cleanClock, cleanState, cleanSyncedSettings, formatRoomCode, normalizeRoomCode, parseClientMessage, parseServerMessage, pickSyncedSettings,
 } from '../js/syncprotocol.js';
+import { createTogether } from '../js/together.js';
 import { MAX_FLASHES_PER_SECOND, WCAG_LUMINANCE_STEP, worstFlashesPerSecond } from './flashcounter.mjs';
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -409,6 +410,48 @@ check('a reduced motion follower keeps its reaction cap and no particles whateve
   const look = resolveLook(run.followed, { reducedMotion: true });
   assert.ok(look.reaction <= REDUCED_MOTION_REACTION_CAP);
   assert.equal(look.particles, false);
+});
+
+check('a link join refused while offline does not make a later failed host attempt open the start screen', () => {
+  const elements = new Map();
+  const byId = (id) => {
+    if (!elements.has(id)) elements.set(id, { hidden: false, textContent: '', value: '', handlers: {}, addEventListener(name, handler) { this.handlers[name] = handler; }, setAttribute() {}, select() {}, focus() {} });
+    return elements.get(id);
+  };
+  const sockets = [];
+  class FakeSocket {
+    static OPEN = 1;
+    constructor() { this.listeners = {}; this.readyState = 0; sockets.push(this); }
+    addEventListener(name, handler) { this.listeners[name] = handler; }
+    close() {}
+    send() {}
+  }
+  const location = new URL('http://127.0.0.1/#sync=ABCDEFGHJK');
+  const failedLinks = [];
+  const saved = { WebSocket: Object.getOwnPropertyDescriptor(globalThis, 'WebSocket'), navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator'), document: Object.getOwnPropertyDescriptor(globalThis, 'document'), addEventListener: Object.getOwnPropertyDescriptor(globalThis, 'addEventListener') };
+  const online = { onLine: false };
+  Object.defineProperty(globalThis, 'WebSocket', { value: FakeSocket, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'navigator', { value: online, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'document', { value: { activeElement: null }, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'addEventListener', { value: () => {}, configurable: true, writable: true });
+  try {
+    const together = createTogether({
+      byId, hostState: () => null, followSettings: () => {}, followPlaying: () => {}, startFollowing: () => {}, stopFollowing: () => {}, onRoleChange: () => {}, onLinkJoinFailed: (message) => failedLinks.push(message), location, history: { replaceState: () => {} },
+    });
+    together.wire(() => {});
+    assert.equal(sockets.length, 0, 'a socket opened while offline');
+    online.onLine = true;
+    location.hash = '';
+    byId('together').handlers.click();
+    assert.equal(sockets.length, 1);
+    sockets[0].listeners.error();
+    assert.deepEqual(failedLinks, [], 'the start screen was asked to open for a host attempt');
+  } finally {
+    for (const [name, descriptor] of Object.entries(saved)) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  }
 });
 
 console.log(results.join('\n'));

@@ -193,12 +193,13 @@ export function createTogether({ byId, hostState, followSettings, followPlaying,
 
   const receiveText = (text) => handle(parseServerMessage(text));
 
-  function connect(request) {
+  function connect(request, { fromLink = false } = {}) {
     if (connection) return;
     if (globalThis.navigator?.onLine === false) {
       report(MESSAGES.offline);
       return;
     }
+    joiningFromLink = fromLink;
     wanted = request;
     report(MESSAGES.connecting);
     connection = connectToRelay(syncUrlFor(location), {
@@ -246,8 +247,7 @@ export function createTogether({ byId, hostState, followSettings, followPlaying,
     const linked = codeFromHash(location.hash);
     if (!linked || code === linked) return;
     if (connection) leave();
-    joiningFromLink = true;
-    connect({ type: 'join', code: linked });
+    connect({ type: 'join', code: linked }, { fromLink: true });
   }
 
   function clockTarget(now) {
