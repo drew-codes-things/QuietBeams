@@ -169,7 +169,12 @@ export function roomLinkFor(location, code) {
 
 export function codeFromHash(hash) {
   const match = /^#?sync=([^&]*)$/.exec(hash || '');
-  return match ? normalizeRoomCode(decodeURIComponent(match[1])) : null;
+  if (!match) return null;
+  try {
+    return normalizeRoomCode(decodeURIComponent(match[1]));
+  } catch {
+    return null;
+  }
 }
 
 export function connectToRelay(url, { onOpen, onMessage, onClose }, WebSocketImpl = globalThis.WebSocket) {

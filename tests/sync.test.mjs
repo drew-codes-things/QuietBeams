@@ -146,6 +146,10 @@ check('links carry the code in the hash and the relay is the sync path on the sa
   for (const hash of ['', '#', '#sync=', '#sync=nope', '#other=ABCDEFGHJK', '#sync=ABCDEFGHJK&x=1']) assert.equal(codeFromHash(hash), null, hash);
 });
 
+check('a malformed percent escape in the link reads as no code instead of throwing', () => {
+  for (const hash of ['#sync=%', '#sync=%E0%A4%A', '#sync=%ZZ', '#sync=ABCDE%']) assert.equal(codeFromHash(hash), null, hash);
+});
+
 check('synced settings are clamped to the slider ranges and unknown or local fields are dropped', () => {
   const hostile = { ...partyMaximum, brightness: 9, speed: -4, beams: 1e9, warmth: 'hot', palette: 'blood red', motion: 'strobe', style: '<img>', sound: true, volume: 1, reaction: 1, autoHide: true, strobe: true, __proto__: { polluted: true } };
   const clean = cleanSyncedSettings(hostile);
