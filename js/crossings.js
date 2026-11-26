@@ -25,6 +25,7 @@ export function createCrossingLimiter(keyCount, aspect = DEFAULT_ASPECT, { cauti
   const state = {
     keyCount,
     aspect,
+    thickness: 1,
     perpendicular: new Float32Array(keyCount * CELLS).fill(NaN),
     live: new Uint8Array(keyCount),
     past: new Float32Array(CELLS * PAST_EVENTS).fill(NEVER),
@@ -50,7 +51,7 @@ function forgetBeam(state, key) {
   state.live[key] = 0;
 }
 
-export const lightWidthFor = (aspect) => LIGHT_WIDTH * Math.min(1, aspect);
+export const lightWidthFor = (aspect, thickness = 1) => LIGHT_WIDTH * Math.min(1, aspect) * Math.min(1, thickness);
 
 export function passLasts(perpendicularSpeed, lightWidth = LIGHT_WIDTH) {
   return Math.max(MERGE_SECONDS, lightWidth / Math.max(perpendicularSpeed, MIN_SPEED));
@@ -114,7 +115,7 @@ function trackBeam(state, line, realDt, sceneDt) {
       const before = state.perpendicular[row + cell];
       const onBeam = along > 0 && along < BEAM_REACH;
       if (onBeam && before === before && Math.abs(before) < MAX_JUMP) {
-        if (before * across < 0) recordEvent(state, cell, passLasts(Math.abs(across - before) / realDt, lightWidthFor(state.aspect)));
+        if (before * across < 0) recordEvent(state, cell, passLasts(Math.abs(across - before) / realDt, lightWidthFor(state.aspect, state.thickness)));
         else if (sceneDt > 0) {
           const velocity = (across - before) / sceneDt;
           if (across * velocity < 0) {
@@ -144,7 +145,7 @@ function cellAllowsScale(state, cell, realSecondsPerSceneSecond) {
   if (total + arrivals <= MAX_PASSES_PER_WINDOW) return true;
   for (let index = 0; index < arrivals; index += 1) {
     timesScratch[total] = state.arrivals[cell * MAX_ARRIVALS + index] * realSecondsPerSceneSecond;
-    lastsScratch[total++] = passLasts(state.arrivalLasts[cell * MAX_ARRIVALS + index] / realSecondsPerSceneSecond, lightWidthFor(state.aspect));
+    lastsScratch[total++] = passLasts(state.arrivalLasts[cell * MAX_ARRIVALS + index] / realSecondsPerSceneSecond, lightWidthFor(state.aspect, state.thickness));
   }
   return staysWithinPassLimit(timesScratch, lastsScratch, total);
 }
@@ -164,8 +165,9 @@ function chooseScale(state, sceneSecondsPerRealSecond) {
   return MIN_TIME_SCALE;
 }
 
-export function measureCrossings(state, lines, { realDt, sceneDt, sceneSecondsPerRealSecond }) {
+export function measureCrossings(state, lines, { realDt, sceneDt, sceneSecondsPerRealSecond, thickness = 1 }) {
   state.clock += realDt;
+  state.thickness = thickness;
   state.arrivalCount.fill(0);
   const present = new Uint8Array(state.keyCount);
   for (const line of lines) {

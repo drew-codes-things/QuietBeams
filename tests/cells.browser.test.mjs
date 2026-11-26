@@ -14,6 +14,8 @@ const SECONDS = 14;
 const FLASH_LIMIT = 3;
 const STRICT_STEP = 0.05;
 const WORST_SWEEP_PHASE_SECONDS = 14;
+const THIN_WAVE_SECONDS = 20;
+const THIN_WAVE_CELL_SIZES = [10, 8];
 const PORTRAIT_VIEWPORTS = [[360, 740], [390, 844], [540, 960], [768, 1024], [1080, 1920]].map(([width, height]) => ({ width, height, deviceScaleFactor: 1, mobile: false }));
 
 const KICKS_AND_NOISE = `(t) => ({
@@ -49,9 +51,11 @@ for (const viewport of PORTRAIT_VIEWPORTS) {
 }
 
 const thinWave = { ...partyMaximum, motion: 'wave', thickness: 0.5 };
-add('wave at thickness 0.5, recording 9:16 from 1280x720, no countdown', thinWave, { record: 'vertical', seconds: 10 });
-add('wave at thickness 0.5 on a 2560x1080 stage', thinWave, { viewport: { width: 2560, height: 1080, deviceScaleFactor: 1, mobile: false }, seconds: 10 });
-add('wave at thickness 0.5, recording 16:9 from 390x844, no countdown', thinWave, { record: 'wide', seconds: 10, viewport: PORTRAIT_VIEWPORTS[1] });
+const thinWaveOptions = { seconds: THIN_WAVE_SECONDS, cellSizes: THIN_WAVE_CELL_SIZES };
+add('wave at thickness 0.5, recording 9:16 from 1280x720, no countdown', thinWave, { ...thinWaveOptions, record: 'vertical' });
+add('wave at thickness 0.5 on a 2560x1080 stage', thinWave, { ...thinWaveOptions, viewport: { width: 2560, height: 1080, deviceScaleFactor: 1, mobile: false } });
+add('wave at thickness 0.5, recording 16:9 from 390x844, no countdown', thinWave, { ...thinWaveOptions, record: 'wide', viewport: PORTRAIT_VIEWPORTS[1] });
+add('wave at thickness 0.5 on a 1920x1080 stage', thinWave, { ...thinWaveOptions, viewport: { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false } });
 
 const results = [];
 let failures = 0;
@@ -80,25 +84,29 @@ const startRecording = (aspect) => `(() => {
   return true;
 })()`;
 
-async function measure({ settings, fps, seconds, features, changes, viewport = DESKTOP, skipSeconds = 0, record = null }) {
+async function measure({ settings, fps, seconds, features, changes, viewport = DESKTOP, skipSeconds = 0, record = null, cellSizes = [null] }) {
   await evaluate('localStorage.clear()').catch(() => {});
   await open(viewport);
   await evaluate('quietBeamsTest.setLowPower(false)');
   await evaluate(`quietBeamsTest.prepare(${JSON.stringify(settings)})`);
   if (skipSeconds) await evaluate(`quietBeamsTest.fastForward(${skipSeconds})`);
   if (record) await evaluate(startRecording(record));
-  return evaluate(`quietBeamsTest.cellRun(${seconds}, ${fps}, ${features || 'null'}, ${changes || 'null'}, [0.1, ${STRICT_STEP}], ${Boolean(record)})`);
+  return evaluate(`quietBeamsTest.cellRun(${seconds}, ${fps}, ${features || 'null'}, ${changes || 'null'}, [0.1, ${STRICT_STEP}], ${Boolean(record)}, ${JSON.stringify(cellSizes)})`);
 }
 
 for (const scenario of scenarios) {
   await check(scenario.name, async () => {
-    const { reports, peak } = await measure(scenario);
-    const [wcag, strict] = reports;
-    const summary = `worst spot ${wcag.worstCell}/s (strict ${strict.worstCell}/s), share above ${FLASH_LIMIT}: ${(wcag.worstShareOverLimit * 100).toFixed(2)} percent (strict ${(strict.worstShareOverLimit * 100).toFixed(2)}), peak ${peak.toFixed(2)}`;
-    assert.ok(wcag.worstCell <= FLASH_LIMIT, `a spot flashed ${wcag.worstCell} times in one second: ${summary}`);
-    assert.equal(wcag.worstShareOverLimit, 0, summary);
-    assert.equal(strict.worstShareOverLimit, 0, `at the strict step: ${summary}`);
-    return summary;
+    const { grids, peak } = await measure(scenario);
+    const summaries = grids.map(({ cellSize, columns, rows, reports }) => {
+      const [wcag, strict] = reports;
+      const grid = cellSize ? `${cellSize}px squares` : `${columns}x${rows} cells`;
+      const summary = `${grid}: worst spot ${wcag.worstCell}/s (strict ${strict.worstCell}/s), share above ${FLASH_LIMIT}: ${(wcag.worstShareOverLimit * 100).toFixed(2)} percent (strict ${(strict.worstShareOverLimit * 100).toFixed(2)}), peak ${peak.toFixed(2)}`;
+      assert.ok(wcag.worstCell <= FLASH_LIMIT, `a spot flashed ${wcag.worstCell} times in one second: ${summary}`);
+      assert.equal(wcag.worstShareOverLimit, 0, summary);
+      assert.equal(strict.worstShareOverLimit, 0, `at the strict step: ${summary}`);
+      return summary;
+    });
+    return summaries.join(' | ');
   });
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { LIMITS, MOTIONS, createScene, setScreenAspects, stepScene, buildFrame } from '../js/engine.js';
-import { lightWidthFor, passLasts, staysWithinPassLimit } from '../js/crossings.js';
+import { createCrossingLimiter, measureCrossings, lightWidthFor, passLasts, staysWithinPassLimit } from '../js/crossings.js';
 import { PALETTES, PRESETS } from '../js/presets.js';
 import { resolveLook, settingsFromPreset } from '../js/settings.js';
 
@@ -46,7 +46,7 @@ function recordPasses(scene, aspect, previous, passes, time, dt) {
         const onBeam = along > 0 && along < BEAM_REACH;
         next[cell] = onBeam ? across : NaN;
         if (onBeam && before[cell] === before[cell] && before[cell] * across < 0 && Math.abs(before[cell]) < MAX_JUMP) {
-          passes[cell].push({ time, lasts: passLasts(Math.abs(across - before[cell]) / dt, lightWidthFor(aspect)) });
+          passes[cell].push({ time, lasts: passLasts(Math.abs(across - before[cell]) / dt, lightWidthFor(aspect, scene.thickness)) });
         }
       }
     }
@@ -123,6 +123,8 @@ check('moving the Beams slider keeps every existing beam where it is', () => {
   assert.deepEqual(after, before);
 });
 
+check('beam passes, wave at thickness 0.5 at party maximums', () => assertCalm(measure({ ...partyMaximum, motion: 'wave', thickness: 0.5 }), 'thin wave'));
+
 const PORTRAIT_SIZES = { 'phone portrait 360x740': 360 / 740, 'tall 1080x1920': 1080 / 1920, 'tablet portrait 768x1024': 768 / 1024, 'square': 1 };
 for (const [name, aspect] of Object.entries(PORTRAIT_SIZES)) {
   for (const motion of MOTIONS) {
@@ -133,6 +135,34 @@ for (const [name, aspect] of Object.entries(PORTRAIT_SIZES)) {
 for (const motion of MOTIONS) {
   check(`beam passes on a wide screen and the 9:16 recording together, ${motion}`, () => assertCalm(measure({ ...partyMaximum, motion }, { aspects: [WIDE_ASPECT, PORTRAIT_ASPECT] }), `${motion}/recording`));
 }
+
+const PARALLEL_LINE_COUNT = 2;
+const PARALLEL_SPACING = 0.04;
+const BEAM_SPEED = 0.15;
+const PROBE_FPS = 60;
+
+function parallelLinesMoving(step) {
+  return Array.from({ length: PARALLEL_LINE_COUNT }, (_, key) => ({ key, x: 0.1 + key * PARALLEL_SPACING + step * BEAM_SPEED / PROBE_FPS, y: 0.5, dx: 0, dy: 1, weight: 1 }));
+}
+
+function wantedScaleAfterApproach(limiter) {
+  for (let step = 0; step < 20; step += 1) measureCrossings(limiter, parallelLinesMoving(step), { realDt: 1 / PROBE_FPS, sceneDt: 1 / PROBE_FPS, sceneSecondsPerRealSecond: 1 });
+  return limiter.wanted;
+}
+
+check('a fresh limiter lets two beams arrive in one second', () => {
+  assert.equal(wantedScaleAfterApproach(createCrossingLimiter(PARALLEL_LINE_COUNT)), 1);
+});
+
+check('a cautious limiter counts one pass already in the window, so the same two beams slow time', () => {
+  const wanted = wantedScaleAfterApproach(createCrossingLimiter(PARALLEL_LINE_COUNT, WIDE_ASPECT, { cautious: true }));
+  assert.ok(wanted < 1, `wanted time scale ${wanted}`);
+});
+
+check('thin beams are counted as narrower passes, so the limiter merges fewer of them', () => {
+  assert.ok(lightWidthFor(WIDE_ASPECT, 0.5) < lightWidthFor(WIDE_ASPECT, 1));
+  assert.equal(lightWidthFor(WIDE_ASPECT, 2), lightWidthFor(WIDE_ASPECT, 1));
+});
 
 const drags = {
   'beams 12 to 3 once': { settings: { ...settingsFromPreset('party'), beams: 12 }, changesAt: (time) => (Math.abs(time - 5) < 1e-6 ? { ...settingsFromPreset('party'), beams: 3 } : null) },

@@ -272,7 +272,7 @@ export function stepScene(scene, look, elapsedSeconds, features = {}) {
   scene.time += dt * sceneSecondsPerRealSecond * Math.min(...limiters.map((limiter) => limiter.timeScale));
   const lines = beamLines(scene);
   for (const limiter of limiters) {
-    measureCrossings(limiter, lines, { realDt: dt, sceneDt: scene.time - sceneBefore, sceneSecondsPerRealSecond });
+    measureCrossings(limiter, lines, { realDt: dt, sceneDt: scene.time - sceneBefore, sceneSecondsPerRealSecond, thickness: scene.thickness });
     steerTimeScale(limiter, dt);
   }
   const hueRate = Math.min(scene.speed * scene.hueRate, LIMITS.hueRate.max);
