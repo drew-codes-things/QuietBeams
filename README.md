@@ -22,7 +22,7 @@
 
 ## Overview
 
-Quiet Beams is a static website: plain HTML, CSS and JavaScript on Canvas 2D, no backend, no build step, no account. It works offline after the first visit and can be added to a phone's home screen.
+Quiet Beams is a static website: plain HTML, CSS and JavaScript on Canvas 2D, no backend (apart from an optional tiny relay for Watch together), no build step, no account. It works offline after the first visit and can be added to a phone's home screen.
 
 It is a comfort tool, not a treatment. Read [RESEARCH.md](RESEARCH.md) for the sources behind each preset and the flash-safety limits.
 
@@ -30,6 +30,7 @@ It is a comfort tool, not a treatment. Read [RESEARCH.md](RESEARCH.md) for the s
 - **Follows your music, gently.** The light reacts to bass, loudness and treble from the built-in sound, your microphone, the sound of a tab or computer, or a music file. The reaction is smoothed, hard capped and never beats like a strobe.
 - **Presets for how you feel.** Calm, Autistic, ADHD, AuDHD, Focus, Seeking and Party, each with a plain explanation of why it is set that way.
 - **Controls that help.** Reaction strength, warmth, beam thickness, motion amount, background dimness (down to pure black), Predictable mode, Freeze colours, a sound volume limit, a session timer with a soft fade-out, a Focus timer with gentle cues, a Calm down button, Hide all, and your own saved presets.
+- **Watch together (optional).** Press Watch together to get a room code and a link. Anyone who opens the link sees the same show at the same time, drawn on their own device with their own safety limits. Off until you start it.
 - **Record a clip.** Record the picture and sound in the page as MP4 or WebM, 9:16, 1:1, 16:9 or the window size, and download or share it. Nothing is uploaded.
 - **Phones and tablets.** Touch targets of 44 px, a bottom sheet for the settings, safe areas, lighter drawing on small or slow devices, and a full screen fallback for iPhone.
 
@@ -58,7 +59,7 @@ Open Adjust, then Music and sound, and pick a source.
 | This computer's sound, a tab or an app window | You pick what to share in the browser's own dialog. The shared picture is thrown away at once and only the sound is used. |
 | A music file | Pick a file from your device. It plays in the page. |
 
-Nothing you play, share or say is recorded, saved or uploaded. Sound is only analysed to move the light.
+Nothing you play, share or say is recorded, saved or uploaded. Sound is only analysed to move the light. Watch together does not share sound.
 
 ### Browser support for sharing sound
 
@@ -71,6 +72,20 @@ Nothing you play, share or say is recorded, saved or uploaded. Sound is only ana
 | Phones and tablets (Android, iPhone, iPad) | No (the option is hidden) | No | Yes | Yes |
 
 On a phone audio starts only after your first tap, as browsers require.
+
+## Watch together
+
+Press **Watch together** on the bar, or **Host a shared show** on the start screen. You get a room code such as `7KQ2M-X9DPA` and a link ending in `#sync=` and the code. Send the link, or the code, which the other person types after pressing **Join with a code** on the start screen (or under Adjust, then Watch together). Up to 8 people can watch in one room.
+
+| Shared | Stays on each device |
+|---|---|
+| Preset, colours, motion, beams, speed, brightness and the other look sliders, picture style, ring options and the strobe setting | Sound, the microphone, shared tab sound, music files and the music reactions |
+| Play and pause, and the scene clock, so the beams are in the same place | Pictures, volume, reaction strength, hide and full screen |
+| Follow the music changes made by the host (the follower's own Follow the music stays off while following) | Every safety limit: the flash limiter, the brightness caps, the reduced motion setting and the strobe ban of the follower's own preset, so a follower whose own preset is Calm, Autistic, ADHD, AuDHD or Focus never strobes, and H stops the strobe on that device |
+
+Each device draws the picture itself; the relay only passes a few numbers from the host to the others and never a picture. While you follow someone, your own look settings are paused and greyed out, and come back when you press **Stop following** (or **Calm down**, which also stops following). A follower whose device asks for reduced motion stays paused until they press Play themselves. A device that is too slow to keep exact time with the host follows the look, play and pause only, and says so. When music plays, the light can differ a little because each device follows its own sound.
+
+Watch together needs the internet and the small relay described in [deploy/README.md](deploy/README.md). Without it everything else works as before, offline too, and the button says that sync is not available.
 
 ## Pictures and full screen
 
@@ -122,7 +137,7 @@ Any static host works. Copy the files listed in [deploy/files.txt](deploy/files.
     npm test
     npm run test:browser
 
-`npm test` simulates every preset, style and slider extreme with a kick drum and noise bursts and checks flashes per second, the caps, settings, audio, timers, the service worker and the deploy list. `npm run test:browser` needs Google Chrome, drives it headless, measures real canvas pixels at desktop and phone sizes with touch emulation, records a clip and writes screenshots to `shots/`.
+`npm test` also checks the watch together protocol, the clamping of everything a host sends, the follower clock and the relay limits (`tests/sync.test.mjs`, `tests/relay.test.mjs`), and `tests/sync.browser.test.mjs` runs two Chrome pages through a real relay and compares their pixels. `npm test` simulates every preset, style and slider extreme with a kick drum and noise bursts and checks flashes per second, the caps, settings, audio, timers, the service worker and the deploy list. `npm run test:browser` needs Google Chrome, drives it headless, measures real canvas pixels at desktop and phone sizes with touch emulation, records a clip and writes screenshots to `shots/`.
 
 ## Credits
 

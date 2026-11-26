@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { LIMITS, MOTIONS, createScene, setScreenAspects, stepScene, buildFrame } from '../js/engine.js';
+import { CLOCK_NUDGE, LIMITS, MOTIONS, createScene, setScreenAspects, stepScene, buildFrame } from '../js/engine.js';
 import { createCrossingLimiter, measureCrossings, lightWidthFor, passLasts, staysWithinPassLimit } from '../js/crossings.js';
 import { PALETTES, PRESETS } from '../js/presets.js';
 import { resolveLook, settingsFromPreset } from '../js/settings.js';
@@ -65,13 +65,13 @@ function worstWindow(passes) {
   return { violatingCells };
 }
 
-function measure(settings, { fps = 60, changesAt = null, seconds = MEASURE_SECONDS, aspects = [WIDE_ASPECT] } = {}) {
+function measure(settings, { fps = 60, changesAt = null, seconds = MEASURE_SECONDS, aspects = [WIDE_ASPECT], follow = undefined } = {}) {
   let current = settings;
   let look = resolveLook(current);
   const scene = createScene(PALETTES, look);
   setScreenAspects(scene, aspects[0], aspects[1] ?? null);
   const dt = 1 / fps;
-  for (let index = 0; index < SETTLE_SECONDS * fps; index += 1) stepScene(scene, look, dt);
+  for (let index = 0; index < SETTLE_SECONDS * fps; index += 1) stepScene(scene, { ...look, follow }, dt);
   const grids = aspects.map((aspect) => ({ aspect, previous: new Map(), passes: Array.from({ length: COLUMNS * ROWS }, () => []) }));
   let slowest = 1;
   for (let index = 0; index < seconds * fps; index += 1) {
@@ -80,7 +80,7 @@ function measure(settings, { fps = 60, changesAt = null, seconds = MEASURE_SECON
       current = change;
       look = resolveLook(current);
     }
-    stepScene(scene, look, dt);
+    stepScene(scene, { ...look, follow }, dt);
     slowest = Math.min(slowest, scene.limiter.timeScale);
     for (const { aspect, previous, passes } of grids) recordPasses(scene, aspect, previous, passes, index * dt, dt);
   }
@@ -165,6 +165,13 @@ check('narrower than full width beams count as narrower passes, thin or very thi
   assert.ok(lightWidthFor(WIDE_ASPECT, 2) < lightWidthFor(WIDE_ASPECT, 1.6));
   assert.ok(lightWidthFor(WIDE_ASPECT, 1.6) < lightWidthFor(WIDE_ASPECT, 1.5));
 });
+
+const FASTEST_FOLLOW = Object.freeze({ speedBoost: 1 + LIMITS.reactionSpeed.max, nudges: { time: CLOCK_NUDGE.max, hue: CLOCK_NUDGE.max, pulse: CLOCK_NUDGE.max } });
+for (const [name, aspect] of [['wide', WIDE_ASPECT], ['phone portrait 360x740', 360 / 740]]) {
+  for (const motion of MOTIONS) {
+    check(`beam passes while following a host at full speed boost and the fastest clock nudge, ${motion}, ${name}`, () => assertCalm(measure({ ...partyMaximum, motion }, { aspects: [aspect], follow: FASTEST_FOLLOW }), `${motion}/${name}/following`));
+  }
+}
 
 const drags = {
   'beams 12 to 3 once': { settings: { ...settingsFromPreset('party'), beams: 12 }, changesAt: (time) => (Math.abs(time - 5) < 1e-6 ? { ...settingsFromPreset('party'), beams: 3 } : null) },

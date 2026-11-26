@@ -54,6 +54,17 @@ function forgetBeam(state, key) {
   state.live[key] = 0;
 }
 
+export function restartFromScale(state, scale) {
+  const startingScale = Number.isFinite(scale) ? Math.min(1, Math.max(MIN_TIME_SCALE, scale)) : state.timeScale;
+  state.timeScale = startingScale;
+  state.wanted = startingScale;
+  state.perpendicular.fill(NaN);
+  state.live.fill(0);
+  state.past.fill(NEVER);
+  state.pastNext.fill(0);
+  state.arrivalCount.fill(0);
+}
+
 const thicknessWidthShare = (thickness) => (thickness <= FULL_WIDTH_THICKNESS ? thickness / FULL_WIDTH_THICKNESS : (FULL_WIDTH_THICKNESS / thickness) ** THICK_WIDTH_FALLOFF);
 
 export const lightWidthFor = (aspect, thickness = 1) => LIGHT_WIDTH * Math.min(1, aspect) * thicknessWidthShare(thickness);

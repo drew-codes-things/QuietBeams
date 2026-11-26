@@ -31,5 +31,8 @@ js/render.js
 js/renderer.js
 js/settings.js
 js/styles.js
+js/sync.js
+js/syncprotocol.js
 js/timers.js
+js/together.js
 LICENSE

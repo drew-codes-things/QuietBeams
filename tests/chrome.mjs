@@ -44,7 +44,7 @@ export const HIDE_START_SCREEN = "(() => { const start = document.getElementById
 
 export const DESKTOP = { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false };
 
-export async function launchChrome(root, webPort, debugPort) {
+export async function launchChrome(root, webPort, debugPort, { serve = true } = {}) {
   const children = [];
   const run = (command, args) => {
     const child = spawn(command, args, { stdio: 'ignore', detached: true });
@@ -52,7 +52,7 @@ export async function launchChrome(root, webPort, debugPort) {
     spawnedProcesses.add(child);
     return child;
   };
-  run('python3', ['-m', 'http.server', String(webPort), '--bind', '127.0.0.1', '--directory', root]);
+  if (serve) run('python3', ['-m', 'http.server', String(webPort), '--bind', '127.0.0.1', '--directory', root]);
   const profile = makeScratchDirectory('quiet-beams-chrome-');
   run('google-chrome', [
     '--headless=new', '--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--disable-gpu', '--hide-scrollbars',

@@ -1,4 +1,4 @@
-import { LIMITS, MOTIONS, STYLES, clampStep, createScene, setScreenAspects, stepScene } from './engine.js';
+import { LIMITS, MOTIONS, STYLES, clampStep, createScene, limiterScale, readClock, requestClockJump, setScreenAspects, stepScene } from './engine.js';
 import { PALETTES, PALETTE_LABELS, MOTION_LABELS, PRESETS, PRESET_BUTTON_ORDER, REDUCED_MOTION_PRESET_ID, STYLE_LABELS, RING_SHAPE_LABELS } from './presets.js';
 import { resizeKeepingPicture, trailAlpha } from './render.js';
 import { createRenderer } from './renderer.js';
@@ -12,6 +12,9 @@ import { createPhraseWatcher, nextInCycle, phraseChanged } from './automode.js';
 import { createRecordingUi } from './recordui.js';
 import { FOCUS_BREAK_MINUTES, FOCUS_WORK_MINUTES, SESSION_CHOICES, focusPhase, formatClock, sessionFade } from './timers.js';
 import { addSelect, addSlider, formatValue } from './fields.js';
+import { createJumpBudget, createRateMeter, isHeldBackByOwnLimiter, mayJumpClock, steerClock } from './sync.js';
+import { SYNCED_FIELDS, pickSyncedSettings } from './syncprotocol.js';
+import { createTogether } from './together.js';
 import {
   KEPT_ACROSS_PRESETS, REDUCED_MOTION_REACTION_CAP, addCustomPreset, styleAfterPreset, findPreset, loadCustomPresets, loadSettings, resolveLook, saveCustomPresets, saveSettings, sanitizeSettings, settingsFromPreset,
 } from './settings.js';
@@ -71,6 +74,9 @@ const CUE_VISIBLE_MS = 8000;
 const SOUND_CHOICE_KEY = 'quiet-beams.sound-choice.v1';
 const SOUND_CHOICES = Object.freeze(['display', 'mic', 'builtin']);
 const ACTIVITY_EVENTS = Object.freeze(['pointermove', 'pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll']);
+const STOPPED_CLOCK = Object.freeze({ rate: 0, hueRate: 0, pulseRate: 0 });
+const FOLLOWED_CONTROLS = '#presets button, #styles button, #palette, #motion, #ring-shape, #custom-presets [data-custom], #custom-save';
+const FOLLOWED_CHECKBOXES = Object.entries(CHECKBOXES).filter(([key]) => SYNCED_FIELDS.includes(key)).map(([, id]) => id);
 
 const byId = (id) => document.getElementById(id);
 const stage = byId('stage');
@@ -109,24 +115,41 @@ const phraseWatcher = createPhraseWatcher();
 let autoHideExplained = false;
 let strobeAccepted = false;
 let pendingStrobe = 0;
+let ownSettings = null;
+let strobeHeldOff = false;
+let pausedByUser = false;
 const mayChangePanel = createRateLimiter(PANEL_CHANGE_GAP_MS);
 const mayChangePause = createRateLimiter(PAUSE_CHANGE_GAP_MS);
 const mayChangeFullscreen = createRateLimiter(FULLSCREEN_CHANGE_GAP_MS);
 const maySwitchSoundByKey = createRateLimiter(SOUND_KEY_GAP_MS);
 const maySwitchPresetByKey = createRateLimiter(PRESET_KEY_GAP_MS);
+let lastClockJumpAt = -Infinity;
+let lastFollowedChangeAt = -Infinity;
+const clockRates = createRateMeter();
+const clockJumps = createJumpBudget();
 
 const currentFade = () => sessionFade((performance.now() - sessionStartedAt) / 1000, sessionMinutes());
-const currentLook = () => ({ ...resolveLook(settings, { reducedMotion: reducedMotionQuery.matches, fade: currentFade() }), lowPower });
+const strobeBannedHere = () => strobeHeldOff || (Boolean(ownSettings) && !findPreset(ownSettings.preset).strobeAllowed);
+const currentLook = () => {
+  const look = resolveLook(settings, { reducedMotion: reducedMotionQuery.matches, fade: currentFade() });
+  return { ...look, strobe: strobeBannedHere() ? 0 : look.strobe, lowPower };
+};
 let scene = createScene(PALETTES, currentLook());
 const renderer = createRenderer(stage, () => media);
 const recording = createRecordingUi({ byId, stage, getMedia: () => media, repaint: () => recording.paint(scene, 1) });
+const together = createTogether({
+  byId, hostState, followSettings, followPlaying, startFollowing, stopFollowing, onRoleChange: syncControls,
+});
+const isFollowing = () => together.isFollowing();
 
 function sessionMinutes() {
   return Number(byId('session-minutes').value) || 0;
 }
 
+const withOwnLocalFields = (own) => ({ ...settings, ...pickSyncedSettings(own) });
+
 function persist() {
-  saveSettings(settings);
+  saveSettings(ownSettings ? withOwnLocalFields(ownSettings) : settings);
 }
 
 function resizeStage() {
@@ -172,8 +195,90 @@ export function advance(elapsedSeconds, features) {
   const step = clampStep(pendingSeconds);
   pendingSeconds = 0;
   trackScreenAspects();
-  stepScene(scene, currentLook(), step, features || readFeatures(step));
+  stepScene(scene, { ...currentLook(), follow: followHostClock() }, step, features || readFeatures(step));
+  clockRates.record(performance.now() / 1000, scene.rates, step);
   paintFrame(trailAlpha(step));
+}
+
+function followHostClock() {
+  const now = performance.now();
+  const target = together.clockTarget(now);
+  if (!target) return undefined;
+  const steering = steerClock(readClock(scene), target, { pulseMatters: target.pulseMatters });
+  const mayJump = mayJumpClock({ needsJump: steering.needsJump, now, lastJumpAt: lastClockJumpAt, lastSettingsChangeAt: lastFollowedChangeAt, heldBack: isHeldBackByOwnLimiter(limiterScale(scene), target.scale) });
+  if (!mayJump) return steering.follow;
+  if (clockJumps.isSpentBy(now)) {
+    together.followLookOnly();
+    return undefined;
+  }
+  if (requestClockJump(scene, () => together.clockTarget(performance.now()) || target)) {
+    lastClockJumpAt = now;
+    clockJumps.record(now);
+  }
+  return steering.follow;
+}
+
+function measuredClock() {
+  const clock = readClock(scene);
+  const rates = clockRates.rates(performance.now() / 1000, { time: clock.rate, hue: clock.hueRate, pulse: clock.pulseRate });
+  return { ...clock, rate: rates.time, hueRate: rates.hue, pulseRate: rates.pulse };
+}
+
+function hostState() {
+  if (document.hidden) return null;
+  return { settings: pickSyncedSettings(settings), playing: !paused, clock: { ...measuredClock(), ...(paused ? STOPPED_CLOCK : {}) } };
+}
+
+const sameSynced = (first, second) => JSON.stringify(pickSyncedSettings(first)) === JSON.stringify(pickSyncedSettings(second));
+
+function followSettings(synced) {
+  const next = sanitizeSettings({ ...settings, ...synced });
+  if (!sameSynced(next, settings)) lastFollowedChangeAt = performance.now();
+  activeCustomId = null;
+  settings = next;
+  syncControls();
+}
+
+function setPausedState(value) {
+  if (paused === value) return;
+  paused = value;
+  lastTimestamp = null;
+  syncControls();
+  syncSound();
+}
+
+function followPlaying(playing) {
+  if (!playing) {
+    setPausedState(true);
+    return;
+  }
+  const hostMayStart = !reducedMotionQuery.matches && !pausedByUser && !sessionFinished;
+  if (hostMayStart) setPausedState(false);
+}
+
+function startFollowing() {
+  clockJumps.reset();
+  lastClockJumpAt = -Infinity;
+  ownSettings = settings;
+  activeCustomId = null;
+  pausedByUser = false;
+}
+
+function stopFollowing() {
+  strobeHeldOff = false;
+  if (!ownSettings) return;
+  settings = sanitizeSettings(withOwnLocalFields(ownSettings));
+  ownSettings = null;
+  pausedByUser = false;
+  persist();
+  syncControls();
+}
+
+function lockFollowedControls() {
+  const locked = isFollowing();
+  document.querySelectorAll(FOLLOWED_CONTROLS).forEach((control) => { control.disabled = locked; });
+  SLIDER_KEYS.filter((key) => SYNCED_FIELDS.includes(key)).forEach((key) => { byId(key).disabled = locked; });
+  FOLLOWED_CHECKBOXES.forEach((id) => { byId(id).disabled = locked; });
 }
 
 function reportFrameFailure(error) {
@@ -206,7 +311,7 @@ function tick(timestamp) {
 }
 
 function followTheMusic(elapsedSeconds) {
-  if (!settings.followMusic || settings.predictable) return;
+  if (!settings.followMusic || settings.predictable || isFollowing()) return;
   if (!phraseChanged(phraseWatcher, scene.reaction.level, elapsedSeconds)) return;
   settings = sanitizeSettings({ ...settings, motion: nextInCycle(MOTIONS, settings.motion), palette: nextInCycle(AUTO_PALETTES, settings.palette) });
   activeCustomId = null;
@@ -290,7 +395,6 @@ function syncControls() {
     byId(`${key}-value`).textContent = formatValue(shown);
   });
   Object.entries(CHECKBOXES).forEach(([key, id]) => { byId(id).checked = settings[key]; });
-  byId('strobe').disabled = !findPreset(settings.preset).strobeAllowed;
   byId('palette').value = settings.palette;
   byId('motion').value = settings.motion;
   byId('ring-shape').value = settings.ringShape;
@@ -311,6 +415,9 @@ function syncControls() {
   playButton.textContent = paused ? 'Play' : 'Pause';
   playButton.setAttribute('aria-label', paused ? 'Play' : 'Pause');
   audio.setVolume(settings.volume);
+  lockFollowedControls();
+  byId('strobe').disabled = isFollowing() || !findPreset(settings.preset).strobeAllowed;
+  together.notifyChange();
 }
 
 function unlockAudioOnFirstTap() {
@@ -326,6 +433,7 @@ function syncSound() {
 }
 
 function choosePreset(id) {
+  if (isFollowing()) return;
   const kept = Object.fromEntries(KEPT_ACROSS_PRESETS.map((key) => [key, settings[key]]));
   activeCustomId = null;
   settings = { ...settingsFromPreset(id, settings.sound), ...kept, style: styleAfterPreset(settings.style, id) };
@@ -335,6 +443,7 @@ function choosePreset(id) {
 }
 
 function chooseCustomPreset(id) {
+  if (isFollowing()) return;
   const entry = customPresets.find((candidate) => candidate.id === id);
   if (!entry) return;
   activeCustomId = id;
@@ -363,6 +472,7 @@ function deleteCustomPreset(id) {
 }
 
 function changeSetting(key, value) {
+  if (isFollowing() && SYNCED_FIELDS.includes(key)) return;
   if (key === 'strobe' && value > 0 && !strobeAccepted) {
     askBeforeStrobe(value);
     return;
@@ -375,6 +485,7 @@ function changeSetting(key, value) {
 }
 
 function changeStyle(style) {
+  if (isFollowing()) return;
   activeCustomId = null;
   const turnsOnAutoHide = style === 'ambient' && !settings.autoHide;
   settings = sanitizeSettings({ ...settings, style, autoHide: style === 'ambient' });
@@ -415,10 +526,12 @@ function cancelStrobe() {
 }
 
 function stopStrobe() {
-  if (settings.strobe > 0) changeSetting('strobe', 0);
+  if (isFollowing()) strobeHeldOff = true;
+  else if (settings.strobe > 0) changeSetting('strobe', 0);
 }
 
 function calmDown() {
+  if (isFollowing()) together.leave();
   const gentle = settingsFromPreset('calm', settings.sound);
   const kept = Object.fromEntries(KEPT_ACROSS_PRESETS.map((key) => [key, settings[key]]));
   activeCustomId = null;
@@ -438,6 +551,7 @@ function setSound(enabled) {
 function togglePause() {
   if (!mayChangePause()) return;
   paused = !paused;
+  pausedByUser = paused;
   lastTimestamp = null;
   if (!paused && sessionFinished) restartSession();
   syncControls();
@@ -554,6 +668,13 @@ function hideControlsWhenStill() {
   else appRoot.classList.add('idle');
 }
 
+function openTogetherPanel() {
+  if (!setAdjustOpen(true)) return;
+  const group = byId('together-group');
+  group.open = true;
+  group.scrollIntoView({ block: 'nearest' });
+}
+
 function showControlsBriefly() {
   appRoot.classList.remove('idle');
   globalThis.clearTimeout(idleTimer);
@@ -606,6 +727,17 @@ async function pickSoundChoice(choice) {
   }
   rememberSoundChoice(choice);
   closeStartScreen();
+}
+
+function hostFromStartScreen() {
+  closeStartScreen();
+  byId('together').click();
+}
+
+function joinFromStartScreen() {
+  closeStartScreen();
+  openTogetherPanel();
+  byId('together-join-code').focus({ preventScroll: true });
 }
 
 function openMoreSoundChoices() {
@@ -816,6 +948,8 @@ function wireControls() {
   byId('adjust-close').addEventListener('click', toggleAdjust);
   byId('music-open').addEventListener('click', showStartScreen);
   byId('start-more').addEventListener('click', openMoreSoundChoices);
+  byId('start-host').addEventListener('click', hostFromStartScreen);
+  byId('start-join').addEventListener('click', joinFromStartScreen);
   soundChoiceCards().forEach((card) => card.addEventListener('click', () => pickSoundChoice(card.dataset.soundChoice)));
   ['pointerdown', 'touchend', 'click', 'keydown'].forEach((name) => document.addEventListener(name, unlockAudioOnFirstTap, { capture: true, passive: true }));
   byId('fullscreen').addEventListener('click', toggleFullscreen);
@@ -855,7 +989,8 @@ function start() {
   syncControls();
   resizeStage();
   wireControls();
-  if (!rememberedSoundChoice()) showStartScreen();
+  together.wire(openTogetherPanel);
+  if (!rememberedSoundChoice() && !globalThis.location.hash) showStartScreen();
   document.addEventListener('keydown', handleKey);
   document.addEventListener('fullscreenchange', syncFullscreenLabel);
   document.addEventListener('webkitfullscreenchange', syncFullscreenLabel);
@@ -876,7 +1011,8 @@ function start() {
   globalThis.requestAnimationFrame(tick);
   if (new URLSearchParams(globalThis.location.search).has('test')) {
     import('./testhook.js').then((hook) => hook.installTestHook({
-      stage, advance, applySettings, setPaused, setLowPower, resetScene, getScene: () => scene, recordCanvas: () => recording.recordCanvas(), getAudioHub,
+      stage, advance, applySettings, setPaused, setLowPower, resetScene, getScene: () => scene, recordCanvas: () => recording.recordCanvas(), getAudioHub, together,
+      followState: () => ({ lastClockJumpAt, lastFollowedChangeAt, scale: limiterScale(scene), lowPower: scene.lowPower, target: together.clockTarget(performance.now()) }),
     })).catch((error) => console.warn('The test hook is not available on this copy', error));
   }
 }

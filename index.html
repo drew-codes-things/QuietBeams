@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0b0f14">
-<meta name="description" content="Slow, gentle moving beams, ambient wallpapers and ring bars that can follow your music, with calm presets. A comfort tool, not a treatment.">
+<meta name="description" content="Slow, gentle moving beams, a laser show, ambient wallpapers and ring bars that can follow your music, with calm presets. A comfort tool, not a treatment.">
 <title>Quiet Beams</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' wss://quietbeams.drew-gnr.xyz; font-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -30,6 +30,12 @@
   <p id="fill-hint" class="fill-hint" role="status" hidden></p>
   <p id="countdown" class="countdown" aria-live="assertive" hidden></p>
   <div id="controls" class="controls">
+    <div id="together-bar" class="together-bar" hidden>
+      <span id="together-chip" class="chip" role="status" aria-live="polite"></span>
+      <button type="button" id="together-leave">Leave</button>
+      <p id="together-time-note" class="note" hidden>This device can't keep exact time, so it is following the look only.</p>
+      <p id="together-follow-note" class="note" hidden>You are following someone else's show, so your own look settings are paused until you stop following. Your own flash limits, reduced motion setting and sound stay on this device.</p>
+    </div>
     <p id="preset-summary" class="summary" aria-live="polite"></p>
     <div id="presets" class="presets" role="group" aria-label="Presets"></div>
     <div id="styles" class="presets styles" role="group" aria-label="Picture style"></div>
@@ -40,6 +46,7 @@
       <span id="source-chip" class="chip" role="status">Built-in</span>
       <button type="button" id="calm-down" aria-label="Calm down now" title="Switches to the Calm preset: slow, dim and steady light that stops following the music. Your picture style stays.">Calm down</button>
       <button type="button" id="record" aria-label="Record a clip">Record</button>
+      <button type="button" id="together" aria-controls="adjust">Watch together</button>
       <button type="button" id="fullscreen" aria-label="Enter full screen">Full screen</button>
       <button type="button" id="hide-everything" aria-label="Hide everything" title="Hides the controls and the title. Press H or the faint Controls button in the corner to bring them back.">Hide everything</button>
       <button type="button" id="hide-controls" aria-label="Hide controls" title="Hides the controls. Press H or the Controls button in the corner to bring them back.">Hide controls</button>
@@ -102,6 +109,21 @@
           <p id="timer-announce" class="note cue" role="status" aria-live="polite"></p>
         </div>
       </details>
+      <details class="group" id="together-group">
+        <summary>Watch together</summary>
+        <div class="fields">
+          <p class="note">Optional and off until you start it. Share a link so someone else sees the same show at the same time. Only the preset, the look settings, play and pause and the scene clock are shared, and each device draws the picture itself. Sound, the microphone, pictures and music reactions stay on each device, so the light can differ a little while music plays. Everyone keeps their own flash limits.</p>
+          <p id="together-code" class="code" hidden></p>
+          <input type="text" id="together-link" readonly aria-label="Link to share" hidden>
+          <button type="button" id="together-copy" hidden>Copy link</button>
+          <div id="together-join-row" class="fields">
+            <label for="together-join-code">Join with a room code</label>
+            <input type="text" id="together-join-code" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <button type="button" id="together-join">Join</button>
+          </div>
+          <p id="together-status" class="note" role="status"></p>
+        </div>
+      </details>
       <details class="group">
         <summary>My presets</summary>
         <div class="fields">
@@ -147,6 +169,11 @@
       <div class="start-row">
         <button type="button" data-sound-choice="builtin">Just the light, no sound needed</button>
         <button type="button" id="start-more">More sound choices, like a music file</button>
+      </div>
+      <div class="start-row start-together">
+        <span class="chip">Watch together</span>
+        <button type="button" id="start-host">Host a shared show</button>
+        <button type="button" id="start-join">Join with a code</button>
       </div>
       <p id="start-status" class="note" role="status"></p>
       <p class="note keys">Best in Chrome on the computer connected to the projector or TV. F full screen, H hide controls.</p>

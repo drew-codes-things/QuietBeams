@@ -1,0 +1,32 @@
+[Unit]
+Description=Quiet Beams watch together relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /opt/quiet-beams-relay/relay/main.mjs
+Environment=RELAY_PORT=8790
+Environment=RELAY_HOST=127.0.0.1
+Environment=RELAY_ORIGINS=https://quietbeams.drew-gnr.xyz
+Environment=RELAY_IP_HEADER=x-forwarded-for
+Restart=on-failure
+RestartSec=5
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax=128M
+TasksMax=32
+LimitNOFILE=2048
+
+[Install]
+WantedBy=multi-user.target

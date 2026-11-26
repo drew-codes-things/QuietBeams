@@ -1,10 +1,20 @@
+{
+	servers {
+		trusted_proxies static TUNNEL_CONNECTOR_ADDRESS
+		client_ip_headers Cf-Connecting-Ip
+	}
+}
+
 quietbeams.drew-gnr.xyz {
 	root * /srv/visualiser
 	encode zstd gzip
+	reverse_proxy /sync 127.0.0.1:8790 {
+		header_up X-Forwarded-For {client_ip}
+	}
 	file_server
 
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' wss://quietbeams.drew-gnr.xyz; font-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
 		Permissions-Policy "microphone=(self), display-capture=(self), fullscreen=(self), camera=(), geolocation=()"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"

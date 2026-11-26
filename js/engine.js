@@ -1,4 +1,4 @@
-import { WINDOW_SECONDS, createCrossingLimiter, measureCrossings, reservePassForStrobe, steerTimeScale } from './crossings.js';
+import { WINDOW_SECONDS, createCrossingLimiter, measureCrossings, reservePassForStrobe, restartFromScale, steerTimeScale } from './crossings.js';
 
 export const LIMITS = Object.freeze({
   speed: Object.freeze({ min: 0.1, max: 1.2, step: 0.05 }),
@@ -60,6 +60,8 @@ export const STROBE_MAX_HZ = 1;
 const STROBE_DECAY_SECONDS = 0.06;
 const STROBE_BEAT_LEVEL = 0.6;
 const STROBE_OFF_BEAT_WAIT = 2;
+export const CLOCK_NUDGE = Object.freeze({ min: 0.9, max: 1.1 });
+const STEADY_CLOCK = Object.freeze({ time: 1, hue: 1, pulse: 1 });
 const EXTRA_LOOK = Object.freeze({
   reaction: 0, warmth: 0, motionAmount: 1, thickness: 1, dimness: 0, style: 'lasers', fade: 1, strobe: 0,
   ringGlow: 0.5, ringSmoothing: 0.6, bgDim: 0.5, particles: false,
@@ -152,6 +154,9 @@ export function createScene(palettes, look) {
     ringFirstStage: new Float32Array(SPECTRUM_POINTS),
     dip: 1,
     dipTarget: 1,
+    dipHold: 0,
+    pendingHold: 0,
+    heldClock: null,
     pendingChange: null,
     ringLook: { shape: look.ringShape || 'circle', bars: look.ringBars || 64 },
     lowPower: Boolean(look.lowPower),
@@ -164,6 +169,7 @@ export function createScene(palettes, look) {
     strobeArmed: 0,
     strobeGlow: 0,
     strobeFlashes: 0,
+    rates: { time: 0, hue: 0, pulse: 0 },
     speed: look.speed,
     brightness: look.brightness,
     pulseHz: look.pulseHz,
@@ -218,9 +224,10 @@ export function reactionBoosts(scene) {
   };
 }
 
-export function requestDippedChange(scene, apply) {
+export function requestDippedChange(scene, apply, holdDarkSeconds = 0) {
   if (scene.pendingChange) return;
   scene.pendingChange = apply;
+  scene.pendingHold = holdDarkSeconds;
   scene.dipTarget = 0;
 }
 
@@ -242,8 +249,13 @@ function driveDip(scene, look, dt) {
   if (scene.pendingChange && scene.dip < DIP_SWITCH_LEVEL) {
     scene.pendingChange();
     scene.pendingChange = null;
-    scene.dipTarget = 1;
+    scene.dipHold = scene.pendingHold;
+    scene.pendingHold = 0;
+  } else if (scene.dipHold > 0) {
+    scene.dipHold -= dt;
   }
+  if (scene.dipHold <= 0) scene.heldClock = null;
+  scene.dipTarget = scene.pendingChange || scene.dipHold > 0 ? 0 : 1;
 }
 
 export function setScreenAspects(scene, stageAspect, recordAspect = null) {
@@ -255,6 +267,38 @@ export function setScreenAspects(scene, stageAspect, recordAspect = null) {
 
 function activeLimiters(scene) {
   return scene.recordLimiter ? [scene.limiter, scene.recordLimiter] : [scene.limiter];
+}
+
+export const limiterScale = (scene) => Math.min(...activeLimiters(scene).map((limiter) => limiter.timeScale));
+
+const nudgeOf = (rates, key) => (Number.isFinite(rates[key]) ? clamp(rates[key], CLOCK_NUDGE.min, CLOCK_NUDGE.max) : 1);
+
+export function readClock(scene) {
+  return { time: scene.time, hue: scene.hue, pulse: scene.pulsePhase, rate: scene.rates.time, hueRate: scene.rates.hue, pulseRate: scene.rates.pulse, speedBoost: reactionBoosts(scene).speed, scale: limiterScale(scene) };
+}
+
+function setClock(scene, target) {
+  scene.time = target.time;
+  scene.hue = wrap(target.hue);
+  scene.pulsePhase = wrap(target.pulse);
+}
+
+export function requestClockJump(scene, clockNow) {
+  if (scene.pendingChange) return false;
+  requestDippedChange(scene, () => {
+    const target = clockNow();
+    setClock(scene, target);
+    activeLimiters(scene).forEach((limiter) => restartFromScale(limiter, target.scale));
+    scene.heldClock = clockNow;
+  }, WINDOW_SECONDS);
+  return true;
+}
+
+const MAX_SPEED_BOOST = 1 + LIMITS.reactionSpeed.max;
+
+function baseSceneRate(scene, boosts, followedBoost) {
+  const speedBoost = Number.isFinite(followedBoost) ? clamp(followedBoost, 1, MAX_SPEED_BOOST) : boosts.speed;
+  return Math.min(scene.speed * speedBoost, LIMITS.speed.max) * scene.motionAmount;
 }
 
 export function stepScene(scene, look, elapsedSeconds, features = {}) {
@@ -291,10 +335,14 @@ export function stepScene(scene, look, elapsedSeconds, features = {}) {
   for (const id of Object.keys(scene.paletteWeights)) {
     scene.paletteWeights[id] = lerp(scene.paletteWeights[id], id === look.palette ? 1 : 0, amount);
   }
-  const sceneSecondsPerRealSecond = Math.min(scene.speed * boosts.speed, LIMITS.speed.max) * scene.motionAmount;
+  const nudges = { ...STEADY_CLOCK, ...look.follow?.nudges };
+  const fastestAllowed = LIMITS.speed.max * scene.motionAmount;
+  const timeNudge = nudgeOf(nudges, 'time');
+  const sceneSecondsPerRealSecond = Math.min(baseSceneRate(scene, boosts, look.follow?.speedBoost) * Math.max(timeNudge, 1), fastestAllowed);
   const sceneBefore = scene.time;
   const limiters = activeLimiters(scene);
-  scene.time += dt * sceneSecondsPerRealSecond * Math.min(...limiters.map((limiter) => limiter.timeScale));
+  if (scene.heldClock) setClock(scene, scene.heldClock());
+  else scene.time += dt * sceneSecondsPerRealSecond * Math.min(...limiters.map((limiter) => limiter.timeScale)) * Math.min(timeNudge, 1);
   const lines = beamLines(scene);
   const strobe = clamp(extras.strobe, 0, LIMITS.strobe.max);
   for (const limiter of limiters) {
@@ -303,10 +351,13 @@ export function stepScene(scene, look, elapsedSeconds, features = {}) {
     steerTimeScale(limiter, dt);
   }
   driveStrobe(scene, strobe, dt);
-  const hueRate = Math.min(scene.speed * scene.hueRate, LIMITS.hueRate.max);
-  scene.hue = wrap(scene.hue + dt * hueRate);
-  const pulseHz = Math.min(scene.pulseHz * scene.speed, LIMITS.pulseHz.max);
-  scene.pulsePhase = wrap(scene.pulsePhase + dt * pulseHz);
+  const hueRate = Math.min(scene.speed * scene.hueRate * nudgeOf(nudges, 'hue'), LIMITS.hueRate.max);
+  const pulseHz = Math.min(scene.pulseHz * scene.speed * nudgeOf(nudges, 'pulse'), LIMITS.pulseHz.max);
+  if (!scene.heldClock) {
+    scene.hue = wrap(scene.hue + dt * hueRate);
+    scene.pulsePhase = wrap(scene.pulsePhase + dt * pulseHz);
+  }
+  if (dt > 0) scene.rates = { time: (scene.time - sceneBefore) / dt, hue: hueRate, pulse: pulseHz };
 }
 
 function driveStrobe(scene, strength, dt) {

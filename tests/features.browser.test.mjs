@@ -169,7 +169,7 @@ await check('the focus timer chime stays silent while Sound is unticked and play
 
 await check('every control group exists and every new input has an accessible name', async () => {
   const names = await evaluate("[...document.querySelectorAll('.group summary')].map((node) => node.textContent)");
-  assert.deepEqual(names, ['Look', 'Music and sound', 'Picture style options', 'Calm helpers', 'Timers', 'My presets', 'Record a clip']);
+  assert.deepEqual(names, ['Look', 'Music and sound', 'Picture style options', 'Calm helpers', 'Timers', 'Watch together', 'My presets', 'Record a clip']);
   const unnamed = await evaluate(`[...document.querySelectorAll('button, input, select')].filter((el) => !(el.getAttribute('aria-label') || el.labels?.length || el.textContent.trim())).map((el) => el.id || el.outerHTML)`);
   assert.deepEqual(unnamed, []);
 });
@@ -309,7 +309,7 @@ await check('clear controls: the main bar buttons say what they do and how to br
   await evaluate('localStorage.clear()');
   await open(DESKTOP);
   const bar = await evaluate("[...document.querySelectorAll('.actions button')].filter((button) => button.closest('#controls')).map((button) => button.textContent)");
-  assert.deepEqual(bar, ['Pause', 'Adjust', 'Music', 'Calm down', 'Record', 'Full screen', 'Hide everything', 'Hide controls']);
+  assert.deepEqual(bar, ['Pause', 'Adjust', 'Music', 'Calm down', 'Record', 'Watch together', 'Full screen', 'Hide everything', 'Hide controls']);
   assert.match(await evaluate("document.getElementById('hide-everything').title"), /H\b.*Controls button/);
   assert.match(await evaluate("document.getElementById('hide-controls').title"), /H\b.*Controls button/);
   assert.match(await evaluate("document.getElementById('calm-down').title"), /Calm preset.*music/);

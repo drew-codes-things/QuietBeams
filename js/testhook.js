@@ -1,4 +1,4 @@
-import { relativeLuminance } from './engine.js';
+import { readClock, relativeLuminance } from './engine.js';
 
 const SAMPLE_WIDTH = 64;
 const SAMPLE_HEIGHT = 36;
@@ -21,7 +21,7 @@ function meanLuminance(sampleContext, source) {
   return total / (data.length / 4);
 }
 
-export function installTestHook({ stage, advance, applySettings, setPaused, setLowPower, resetScene, recordCanvas, getAudioHub, getScene }) {
+export function installTestHook({ stage, advance, applySettings, setPaused, setLowPower, resetScene, recordCanvas, getAudioHub, getScene, together, followState }) {
   const sample = document.createElement('canvas');
   sample.width = SAMPLE_WIDTH;
   sample.height = SAMPLE_HEIGHT;
@@ -94,5 +94,11 @@ export function installTestHook({ stage, advance, applySettings, setPaused, setL
     },
     audioHub: () => getAudioHub(),
     reaction: () => ({ ...getScene().reaction }),
+    clock: () => readClock(getScene()),
+    dip: () => getScene().dip,
+    strobeFlashes: () => getScene().strobeFlashes,
+    syncStats: () => ({ ...together.stats(), ...followState() }),
+    receiveSync: (text) => together.receiveText(text),
+    followLookOnly: () => together.followLookOnly(),
   };
 }

@@ -90,7 +90,7 @@ What hurts, and so is avoided here: chaotic multi-direction motion, sudden event
 ## 5. Design notes
 
 - The user is in control: every preset can be tuned, nothing starts with sound, and the first start respects the system reduced motion setting by starting paused on Calm.
-- Settings are stored only in the browser's localStorage and nothing is sent anywhere.
+- Settings are stored only in the browser's localStorage and nothing is sent anywhere, unless you start Watch together, which sends the look settings, play and pause and the scene clock to the people in your room through the relay.
 - The idea (a calm, large, beams-of-light screen) is common. This app's look, text and code are original.
 
 ## 6. Audio reactive light, picture styles and the extra controls
@@ -117,3 +117,18 @@ How audio reactivity stays inside the flash limits:
 | Tested | `npm test` feeds a 120 BPM kick and 8 Hz white noise bursts into every style and preset, at full reaction, and counts flashes per second and the brightness caps. `npm run test:browser` repeats this on real canvas pixels and on the frames of a recorded clip. |
 
 Nothing you play or say leaves the page. Sound from the microphone, a shared tab or a file is only analysed in the page to move the light. A clip is only recorded when you press Record, and it stays on your device.
+
+## 7. Watch together
+
+Watch together lets one person (the host) share the show with up to 7 others. The safety rules above stay local to every device, because a host is just another source of setting changes:
+
+| Rule | How it is applied |
+|---|---|
+| Followers draw their own frames | The relay passes only the look settings, play and pause, and a scene clock (time, colour and swell phase, and the host's music speed lift, which is capped at the same 30 percent a local sound can give). Each device renders the picture with its own flash limiter, brightness caps and red share cap. No frame is ever sent. |
+| Nothing a local user could not set | Everything a host sends is checked on the relay and again in the page with the same function that checks stored settings: numbers are snapped and clamped to the slider ranges, names must be known presets, palettes, motions and styles, and unknown fields are dropped. Clock rates are capped at the speed, colour and swell limits. |
+| Rapid changes from a host | The follower applies at most one look change every 0.5 s and one play or pause change a second, always ending on the latest, and every change then eases over about 1.2 s as it does locally. A host clicking Party and Calm every 100 ms, or play and pause every 100 ms, is tested on real follower pixels. |
+| Catching up never flashes | A follower steers its clock by at most 10 percent: slowing down is applied after its own limiter, and speeding up stays under the speed cap and is still slowed by the limiter. A big gap (for example on joining) is closed by dimming the light to about 12 percent, holding it dark for one second (the limiter window), moving the clock and fading back, at most once every 20 s (every 30 s while the follower's own limiter is slowing the show). A device that would need a third jump within two minutes stops chasing the clock: it keeps following the look and play and pause, and says that it cannot keep exact time. |
+| Reduced motion wins | A follower whose device asks for reduced motion keeps its own reaction cap and no particles, starts paused, and a host pressing Play never starts it; only the follower's own Play does. Pause from the host always applies. |
+| Sound stays local | Sound and music reactions are never shared, so each device still follows only its own sound. |
+
+The relay itself is public and has no login, so it is limited: random room codes of 50 bits, 8 people a room, 2 KB messages, rate limits per connection and per address, rooms that end with their host or after 6 hours, an Origin check, total caps, no free text and no storage. Details are in `deploy/README.md`.

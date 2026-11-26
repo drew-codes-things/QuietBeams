@@ -1,4 +1,4 @@
-const RELEASE = '1.1.0';
+const RELEASE = '1.2.0';
 const SERVER_ERROR_STATUS = 500;
 const CACHE_PREFIX = 'quiet-beams-';
 const CACHE_NAME = `${CACHE_PREFIX}${RELEASE}`;
@@ -30,6 +30,9 @@ const ASSETS = [
   './js/timers.js',
   './js/recorder.js',
   './js/recordui.js',
+  './js/sync.js',
+  './js/syncprotocol.js',
+  './js/together.js',
   './fonts/anton-latin-400-normal.woff2',
   './fonts/archivo-latin-400-normal.woff2',
   './fonts/archivo-latin-600-normal.woff2',
