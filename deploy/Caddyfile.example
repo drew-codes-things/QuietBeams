@@ -1,4 +1,4 @@
-visualiser.drew-gnr.xyz {
+quietbeams.drew-gnr.xyz {
 	root * /srv/visualiser
 	encode zstd gzip
 	file_server

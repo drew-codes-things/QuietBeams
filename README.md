@@ -114,7 +114,7 @@ Then open http://localhost:8080/ . Microphone and shared sound work on localhost
 
 ## Host it
 
-Any static host works. Copy the files listed in [deploy/files.txt](deploy/files.txt) (`deploy/copy.sh DEST` does it) and serve them over https. [deploy/README.md](deploy/README.md) lists what the page needs from the host (headers, content security policy, permissions) and has a Caddy example for https://visualiser.drew-gnr.xyz/.
+Any static host works. Copy the files listed in [deploy/files.txt](deploy/files.txt) (`deploy/copy.sh DEST` does it) and serve them over https. [deploy/README.md](deploy/README.md) lists what the page needs from the host (headers, content security policy, permissions) and has a Caddy example for https://quietbeams.drew-gnr.xyz/.
 
 ## Tests
 

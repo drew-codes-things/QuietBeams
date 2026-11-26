@@ -1,6 +1,6 @@
 # Deploying Quiet Beams
 
-Quiet Beams is a static site. There is no build step. Copy the files in `deploy/files.txt` to the web root, for example `/srv/visualiser` for https://visualiser.drew-gnr.xyz/.
+Quiet Beams is a static site. There is no build step. Copy the files in `deploy/files.txt` to the web root, for example `/srv/visualiser` for https://quietbeams.drew-gnr.xyz/.
 
     deploy/copy.sh /srv/visualiser
 
