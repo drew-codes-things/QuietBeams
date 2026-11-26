@@ -1,23 +1,24 @@
-import { findSwings } from './flashcounter.mjs';
+import { findSwings, worstFlashesPerSecond } from './flashcounter.mjs';
 
-export const WINDOW_STEP_SECONDS = 0.25;
 export const FLASH_LIMIT = 3;
 
-function swingTimesPerCell(frames, framesPerSecond, cellCount, minimumStep) {
-  const times = [];
-  const series = new Float32Array(frames.length);
-  for (let cell = 0; cell < cellCount; cell += 1) {
-    for (let index = 0; index < frames.length; index += 1) series[index] = frames[index][cell];
-    times.push(findSwings(series, framesPerSecond, minimumStep));
-  }
-  return times;
+function cellSeries(frames, cell, series) {
+  for (let index = 0; index < frames.length; index += 1) series[index] = frames[index][cell];
+  return series;
 }
 
-function flashesInSecond(swings, start) {
+function swingFramesPerCell(frames, cellCount, minimumStep) {
+  const swings = [];
+  const series = new Float32Array(frames.length);
+  for (let cell = 0; cell < cellCount; cell += 1) swings.push(findSwings(cellSeries(frames, cell, series), 1, minimumStep));
+  return swings;
+}
+
+function flashesInWindow(swingFrames, startFrame, windowFrames) {
   let inside = 0;
-  for (const time of swings) {
-    if (time >= start + 1) break;
-    if (time >= start) inside += 1;
+  for (const frame of swingFrames) {
+    if (frame >= startFrame + windowFrames) break;
+    if (frame >= startFrame) inside += 1;
   }
   return Math.ceil(inside / 2);
 }
@@ -52,22 +53,38 @@ function windowShares(counts, columns, rows, windowColumns, windowRows) {
   return { over, atLimit };
 }
 
+function crowdedWindowStarts(swings, windowFrames, frameCount) {
+  const starts = new Set();
+  const crowd = 2 * FLASH_LIMIT - 1;
+  for (const cellSwings of swings) {
+    for (let first = 0; first + crowd <= cellSwings.length; first += 1) {
+      const last = cellSwings[first + crowd - 1];
+      if (last - cellSwings[first] >= windowFrames) continue;
+      const earliest = Math.max(0, last - windowFrames + 1);
+      const latest = Math.min(cellSwings[first], frameCount - windowFrames);
+      for (let start = earliest; start <= latest; start += 1) starts.add(start);
+    }
+  }
+  return starts;
+}
+
 export function analyseCells(frames, framesPerSecond, columns, rows, windowColumns, windowRows, minimumStep) {
   const cellCount = columns * rows;
-  const swings = swingTimesPerCell(frames, framesPerSecond, cellCount, minimumStep);
-  const duration = frames.length / framesPerSecond;
-  let worstCell = 0;
+  const swings = swingFramesPerCell(frames, cellCount, minimumStep);
+  const windowFrames = Math.round(framesPerSecond);
   let worstShareOverLimit = 0;
   let worstShareAtLimit = 0;
   const counts = new Uint8Array(cellCount);
-  for (let start = 0; start + 1 <= duration; start += WINDOW_STEP_SECONDS) {
-    for (let cell = 0; cell < cellCount; cell += 1) {
-      counts[cell] = flashesInSecond(swings[cell], start);
-      if (counts[cell] > worstCell) worstCell = counts[cell];
-    }
+  for (const start of crowdedWindowStarts(swings, windowFrames, frames.length)) {
+    for (let cell = 0; cell < cellCount; cell += 1) counts[cell] = flashesInWindow(swings[cell], start, windowFrames);
     const shares = windowShares(counts, columns, rows, windowColumns, windowRows);
     worstShareOverLimit = Math.max(worstShareOverLimit, shares.over);
     worstShareAtLimit = Math.max(worstShareAtLimit, shares.atLimit);
+  }
+  let worstCell = 0;
+  const series = new Float32Array(frames.length);
+  for (let cell = 0; cell < cellCount; cell += 1) {
+    worstCell = Math.max(worstCell, worstFlashesPerSecond(cellSeries(frames, cell, series), framesPerSecond, minimumStep));
   }
   return { worstCell, worstShareOverLimit, worstShareAtLimit };
 }
