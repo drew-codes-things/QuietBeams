@@ -321,7 +321,7 @@ await check('only counts are logged, never codes, addresses or messages', () => 
   relay.logCounts();
   assert.ok(logs.length >= 1);
   for (const line of logs) {
-    assert.match(line, /^rooms \d+, connections \d+, rooms opened \d+, refused \d+, closed for abuse \d+$/);
+    assert.match(line, /^rooms \d+, connections \d+, rooms opened \d+, refused \d+, closed for abuse \d+, addresses \d+$/);
     assert.ok(!line.includes(room.code));
     assert.ok(!line.includes('127.0.0.1'));
   }
@@ -350,6 +350,31 @@ await check('a follower that stops reading is closed once its backlog passes the
   assert.ok(followerSocket.writableLength < BACKLOG_CEILING_BYTES * 2 || followerSocket.destroyed, `backlog ${followerSocket.writableLength} bytes`);
   assert.equal(relay.stats().connections, 1, 'the stalled follower is still connected');
   stalled.destroy();
+}));
+
+await check('addresses inside one IPv6 /64 share one set of limits, other prefixes do not', () => withRelay({ maxConnectionsPerIp: 3 }, async ({ open }) => {
+  const from = (address) => open({ headers: { 'X-Forwarded-For': address } });
+  const inside = [await from('2001:db8:1:1::1'), await from('2001:db8:1:1:aaaa::2'), await from('2001:db8:1:1:ffff:ffff:ffff:ffff')];
+  assert.ok(inside.every((socket) => !socket.refused));
+  assert.equal((await from('2001:db8:1:1::9')).refused, 429);
+  assert.ok(!(await from('2001:db8:1:2::1')).refused);
+  assert.ok(!(await from('2001:db8:1::5')).refused);
+}));
+
+await check('each IPv4 address keeps its own limits', () => withRelay({ maxConnectionsPerIp: 1 }, async ({ open }) => {
+  const from = (address) => open({ headers: { 'X-Forwarded-For': address } });
+  assert.ok(!(await from('203.0.113.9')).refused);
+  assert.ok(!(await from('203.0.113.10')).refused);
+  assert.equal((await from('203.0.113.9')).refused, 429);
+}));
+
+await check('the count line reports how many distinct addresses were seen', () => withRelay({}, async ({ open, relay, logs }) => {
+  await open({ headers: { 'X-Forwarded-For': '203.0.113.1' } });
+  await open({ headers: { 'X-Forwarded-For': '203.0.113.2' } });
+  await open({ headers: { 'X-Forwarded-For': '2001:db8:1:1::1' } });
+  await open({ headers: { 'X-Forwarded-For': '2001:db8:1:1::2' } });
+  relay.logCounts();
+  assert.match(logs[logs.length - 1], /addresses 3$/);
 }));
 
 console.log(`\n${results.length - failures} passed, ${failures} failed`);

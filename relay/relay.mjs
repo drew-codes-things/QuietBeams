@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { isIPv6 } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { MAX_MESSAGE_BYTES, MAX_ROOM_SIZE, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, SYNC_PATH, parseClientMessage } from '../js/syncprotocol.js';
 import { CLOSE_CODES, acceptKeyFor, completeUpgrade, createPeer, refuseUpgrade } from './websocket.mjs';
@@ -44,12 +45,31 @@ function createTokenBucket(perSecond, burst, now) {
   };
 }
 
+const IPV6_GROUPS = 8;
+const IPV6_PREFIX_GROUPS = 4;
+const IPV6_GROUP_DIGITS = 4;
+
+function expandIpv6(address) {
+  const [head, tail] = address.split('::');
+  const headGroups = head ? head.split(':') : [];
+  const tailGroups = tail === undefined ? [] : tail.split(':').filter(Boolean);
+  const missing = tail === undefined ? 0 : IPV6_GROUPS - headGroups.length - tailGroups.length;
+  return [...headGroups, ...Array(missing).fill('0'), ...tailGroups];
+}
+
+function limitKeyFor(address) {
+  const plain = address.split('%')[0];
+  if (!isIPv6(plain) || plain.includes('.')) return address;
+  const prefix = expandIpv6(plain).slice(0, IPV6_PREFIX_GROUPS).map((group) => group.padStart(IPV6_GROUP_DIGITS, '0').toLowerCase());
+  return `${prefix.join(':')}::/64`;
+}
+
 function clientAddress(request, ipHeader) {
   const direct = request.socket.remoteAddress || 'unknown';
   const forwarded = request.headers[ipHeader];
-  if (!LOOPBACK_ADDRESSES.has(direct) || typeof forwarded !== 'string') return direct;
+  if (!LOOPBACK_ADDRESSES.has(direct) || typeof forwarded !== 'string') return limitKeyFor(direct);
   const hops = forwarded.split(',').map((hop) => hop.trim()).filter(Boolean);
-  return hops.length ? hops[hops.length - 1] : direct;
+  return limitKeyFor(hops.length ? hops[hops.length - 1] : direct);
 }
 
 export function createRelay({ origins, ipHeader = 'x-forwarded-for', limits: overrides = {}, log = (line) => console.log(line), now = () => Date.now() }) {
@@ -226,7 +246,7 @@ export function createRelay({ origins, ipHeader = 'x-forwarded-for', limits: ove
   }
 
   function logCounts() {
-    const line = `rooms ${rooms.size}, connections ${clients.size}, rooms opened ${counters.roomsOpened}, refused ${counters.refused}, closed for abuse ${counters.closedForAbuse}`;
+    const line = `rooms ${rooms.size}, connections ${clients.size}, rooms opened ${counters.roomsOpened}, refused ${counters.refused}, closed for abuse ${counters.closedForAbuse}, addresses ${addresses.size}`;
     if (line !== lastCountLine) log(line);
     lastCountLine = line;
   }
