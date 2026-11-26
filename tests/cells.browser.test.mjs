@@ -16,6 +16,8 @@ const STRICT_STEP = 0.05;
 const WORST_SWEEP_PHASE_SECONDS = 14;
 const THIN_WAVE_SECONDS = 20;
 const THIN_WAVE_CELL_SIZES = [10, 8];
+const LATE_WAVE_SKIP_SECONDS = 20;
+const LATE_WAVE_CELL_SIZES = [8];
 const PORTRAIT_VIEWPORTS = [[360, 740], [390, 844], [540, 960], [768, 1024], [1080, 1920]].map(([width, height]) => ({ width, height, deviceScaleFactor: 1, mobile: false }));
 
 const KICKS_AND_NOISE = `(t) => ({
@@ -56,6 +58,10 @@ add('wave at thickness 0.5, recording 9:16 from 1280x720, no countdown', thinWav
 add('wave at thickness 0.5 on a 2560x1080 stage', thinWave, { ...thinWaveOptions, viewport: { width: 2560, height: 1080, deviceScaleFactor: 1, mobile: false } });
 add('wave at thickness 0.5, recording 16:9 from 390x844, no countdown', thinWave, { ...thinWaveOptions, record: 'wide', viewport: PORTRAIT_VIEWPORTS[1] });
 add('wave at thickness 0.5 on a 1920x1080 stage', thinWave, { ...thinWaveOptions, viewport: { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false } });
+
+for (const thickness of [0.9, 1, 1.2]) {
+  add(`wave at thickness ${thickness}, recording 9:16 from 1280x720, 20 to 40 s`, { ...partyMaximum, motion: 'wave', thickness }, { record: 'vertical', skipSeconds: LATE_WAVE_SKIP_SECONDS, seconds: THIN_WAVE_SECONDS, cellSizes: LATE_WAVE_CELL_SIZES });
+}
 
 const results = [];
 let failures = 0;

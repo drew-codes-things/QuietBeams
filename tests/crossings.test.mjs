@@ -161,7 +161,8 @@ check('a cautious limiter counts one pass already in the window, so the same two
 
 check('thin beams are counted as narrower passes, so the limiter merges fewer of them', () => {
   assert.ok(lightWidthFor(WIDE_ASPECT, 0.5) < lightWidthFor(WIDE_ASPECT, 1));
-  assert.equal(lightWidthFor(WIDE_ASPECT, 2), lightWidthFor(WIDE_ASPECT, 1));
+  assert.ok(lightWidthFor(WIDE_ASPECT, 1) < lightWidthFor(WIDE_ASPECT, 1.25));
+  assert.equal(lightWidthFor(WIDE_ASPECT, 2), lightWidthFor(WIDE_ASPECT, 1.25));
 });
 
 const drags = {
